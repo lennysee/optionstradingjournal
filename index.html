@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- This policy stops the page from contacting any server, so trades cannot leave the browser. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="A private trading journal for stocks and options that runs in your browser.">
+<title>Trade Ledger</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233d6cf0'/%3E%3Cpath d='M9 8v16M16 12v12M23 6v18' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f2f4f7; --surface: #fff; --sunk: #f6f7f9; --line: #dfe3e9; --line-soft: #ebeef2;
+  --ink: #141a24; --ink-2: #556071; --ink-3: #6f7a8b;
+  --accent: #2456d6; --accent-ink: #fff; --accent-soft: #e6edfd;
+  --gain: #0b8f6a; --gain-ink: #08704f; --gain-soft: #e0f3ec;
+  --loss: #d6453d; --loss-ink: #b52f28; --loss-soft: #fce9e7;
+  --side: #17202e; --side-ink: #b9c3d3; --side-on: #26334a;
+  --shadow: 0 1px 2px rgba(20, 26, 36, .05);
+  --r: 10px;
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1319; --surface: #171c24; --sunk: #1d232d; --line: #2b3340; --line-soft: #232a35;
+  --ink: #e9edf3; --ink-2: #a5b0c0; --ink-3: #8792a3;
+  --accent: #7ea2ff; --accent-ink: #0f1319; --accent-soft: #202c48;
+  --gain: #1fa67f; --gain-ink: #4fcfa7; --gain-soft: #14332b;
+  --loss: #e8635a; --loss-ink: #ff938b; --loss-soft: #3b2022;
+  --side: #0a0d12; --side-on: #1f2939; --shadow: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 21px; letter-spacing: -.01em; }
+h2 { font-size: 15px; }
+h3 { font-size: 13px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gain { color: var(--gain-ink); } .loss { color: var(--loss-ink); }
+.muted { color: var(--ink-2); } .small { font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.stack { display: grid; gap: 14px; min-width: 0; }
+[hidden] { display: none !important; }
+
+/* frame */
+#app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; }
+#side { background: var(--side); color: var(--side-ink); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
+#side .brand { color: #fff; font-weight: 700; font-size: 16px; padding: 2px 10px 14px; display: flex; gap: 9px; align-items: center; }
+#side a { color: inherit; text-decoration: none; padding: 8px 10px; border-radius: 7px; }
+#side a:hover { background: rgba(255, 255, 255, .06); }
+#side a[aria-current] { background: var(--side-on); color: #fff; font-weight: 600; }
+#side .foot { margin-top: auto; padding: 10px; font-size: 12px; line-height: 1.4; }
+#side .btn.primary { margin-bottom: 10px; background: #3d6cf0; color: #fff; border-color: transparent; justify-content: center; }
+main { padding: 18px 22px 60px; min-width: 0; max-width: 1560px; width: 100%; }
+.top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.top h1 { margin-right: auto; }
+
+/* controls */
+.btn, select, input, textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+select, input { min-height: 36px; }
+.btn { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 600; min-height: 36px; white-space: nowrap; }
+.btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.danger { color: var(--loss-ink); }
+.btn.sm { min-height: 30px; padding: 4px 9px; font-size: 13px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+textarea { width: 100%; min-height: 84px; resize: vertical; display: block; }
+label.f { display: grid; gap: 4px; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
+label.f > * { color: var(--ink); font-size: 14px; width: 100%; }
+.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.check { display: flex; gap: 8px; align-items: flex-start; }
+.check input { min-height: 0; margin-top: 3px; }
+.tabs { display: flex; gap: 2px; flex-wrap: wrap; }
+.tabs button { background: none; border: 0; border-radius: 7px; padding: 7px 11px; cursor: pointer; color: var(--ink-2); font-weight: 600; }
+.tabs button:hover { background: var(--line-soft); }
+.tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+/* stocks/options and fees switches */
+.switches { display: flex; justify-content: space-between; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 14px; }
+.seg { display: flex; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 3px; gap: 3px; }
+.seg button { border: 0; background: none; border-radius: 7px; padding: 7px 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; color: var(--ink-2); font-weight: 600; min-height: 38px; }
+.seg button:hover { background: var(--line-soft); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.seg b { font-variant-numeric: tabular-nums; }
+.switch { display: flex; gap: 9px; align-items: center; cursor: pointer; font-weight: 600; min-height: 38px; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; }
+.switch i { width: 40px; height: 23px; border-radius: 99px; background: var(--ink-3); position: relative; flex: none; }
+.switch i::after { content: ""; position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #fff; top: 3px; left: 3px; }
+.switch input:checked + i { background: var(--accent); } .switch input:checked + i::after { left: 20px; background: var(--accent-ink); }
+.switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* panels */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 16px; min-width: 0; }
+.card > header { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.note { background: var(--accent-soft); border-radius: var(--r); padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kpis { display: grid; grid-template-columns: 1.5fr repeat(4, 1fr); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.kpis > div { padding: 15px 18px; border-left: 1px solid var(--line-soft); min-width: 0; }
+.kpis > div:first-child { border-left: 0; }
+.kpis b { display: block; font-size: 22px; line-height: 1.3; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.kpis > div:first-child b { font-size: 30px; line-height: 1.15; }
+.kpis > div > span { color: var(--ink-2); font-size: 12.5px; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.g-cal { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.empty { text-align: center; padding: 56px 20px; display: grid; gap: 14px; justify-items: center; }
+.empty p { max-width: 56ch; color: var(--ink-2); }
+
+/* tables */
+.scroll { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: 12.5px; color: var(--ink-2); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th.num { text-align: right; }
+th button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; color: inherit; }
+th[aria-sort] button { color: var(--ink); }
+td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tr[data-trade] { cursor: pointer; }
+tr[data-trade]:hover td { background: var(--sunk); }
+td .sym { font-weight: 650; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.tag { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 12.5px; background: var(--line-soft); color: var(--ink-2); }
+.tag.bad { background: var(--loss-soft); color: var(--loss-ink); }
+.tag.set { background: var(--accent-soft); color: var(--accent); }
+.bar { position: relative; height: 14px; min-width: 120px; }
+.bar i { position: absolute; top: 1px; bottom: 1px; min-width: 2px; }
+.bar::after { content: ""; position: absolute; top: -8px; bottom: -8px; left: var(--zero); width: 1px; background: var(--line); }
+dl.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; margin: 0; }
+dl.stats div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+dl.stats dt { color: var(--ink-2); } dl.stats dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* calendar */
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.05fr); gap: 5px; }
+.cal .h { font-size: 12.5px; color: var(--ink-2); text-align: center; padding-bottom: 3px; }
+.cal .d, .cal .w { min-height: 76px; border-radius: 7px; border: 1px solid var(--line-soft); padding: 6px 8px; text-align: left; background: none; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; }
+.cal .d.has { cursor: pointer; } .cal .d.has:hover { border-color: var(--ink-3); }
+.cal .d.up { background: var(--gain-soft); border-color: transparent; } .cal .d.down { background: var(--loss-soft); border-color: transparent; }
+.cal .d.today { outline: 1px solid var(--accent); outline-offset: -1px; }
+.cal .n { font-size: 12px; color: var(--ink-2); display: flex; justify-content: space-between; }
+.cal b { margin-top: auto; font-size: 14px; } .cal small { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+.cal .w { background: var(--sunk); }
+
+/* charts */
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--ink-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--line-soft); } .chart .zero { stroke: var(--ink-3); stroke-opacity: .6; }
+.chart .cross { stroke: var(--ink-3); stroke-dasharray: 3 3; }
+#tip { position: fixed; pointer-events: none; z-index: 50; background: var(--ink); color: var(--bg); padding: 7px 10px; border-radius: 7px; font-size: 12.5px; max-width: 260px; font-variant-numeric: tabular-nums; }
+#tip b { display: block; font-size: 14px; }
+
+/* journal, dialogs */
+.day { scroll-margin-top: 12px; }
+dialog { border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-shadow: 0 20px 60px rgba(10, 15, 25, .35); }
+dialog::backdrop { background: rgba(10, 15, 25, .5); }
+dialog .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
+dialog .body { padding: 18px; display: grid; gap: 16px; }
+dialog .body > * { min-width: 0; }
+.x { border: 0; background: none; font-size: 22px; line-height: 1; width: 36px; height: 36px; cursor: pointer; border-radius: 7px; }
+.x:hover { background: var(--line-soft); }
+.drop { border: 1.5px dashed var(--ink-3); border-radius: var(--r); padding: 30px 16px; text-align: center; background: var(--sunk); cursor: pointer; display: block; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.shots figure { margin: 0; position: relative; } .shots img { width: 100%; height: 100px; object-fit: cover; border-radius: 7px; border: 1px solid var(--line); cursor: zoom-in; display: block; }
+.shots figure button.rm { position: absolute; top: 4px; right: 4px; min-height: 26px; padding: 0 8px; }
+.big-img { max-width: 100%; display: block; margin: auto; }
+.facts { display: flex; gap: 10px 26px; flex-wrap: wrap; } .facts div { display: grid; } .facts span { font-size: 12.5px; color: var(--ink-2); } .facts b { font-variant-numeric: tabular-nums; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips label { border: 1px solid var(--line); border-radius: 99px; padding: 4px 11px; cursor: pointer; font-size: 13px; }
+.chips label:has(:checked) { background: var(--loss-soft); border-color: transparent; color: var(--loss-ink); font-weight: 600; }
+.chips label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.chips input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; padding: 0; }
+#toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 60; max-width: calc(100vw - 30px); }
+
+@media (max-width: 1100px) { .g-cal, .g2 { grid-template-columns: minmax(0, 1fr); } .kpis { grid-template-columns: repeat(6, 1fr); } .kpis > div { grid-column: span 3; border-left: 0; border-top: 1px solid var(--line-soft); } .kpis > div:first-child { grid-column: 1 / -1; border-top: 0; } }
+@media (max-width: 760px) {
+  #app { display: block; }
+  #side { height: auto; position: static; flex-direction: row; overflow-x: auto; align-items: center; padding: 9px 10px; }
+  #side .brand, #side .foot { display: none; } #side a, #side .btn { white-space: nowrap; } #side .btn.primary { margin: 0 6px 0 0; }
+  main { padding: 14px 12px 50px; } .top h1 { width: 100%; } .top select { flex: 1 1 40%; min-width: 0; }
+  input, select, textarea { font-size: 16px; }
+  .cal { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; } .cal .w, .cal .h:nth-child(8) { display: none; }
+  .cal .d { min-height: 54px; padding: 4px; } .cal b { font-size: 11px; } .cal small { display: none; }
+  .seg { width: 100%; } .seg button { flex: 1; flex-direction: column; gap: 0; align-items: center; padding: 6px 4px; min-width: 0; } .seg b { font-size: 13px; }
+  dl.stats { grid-template-columns: 1fr; }
+  .day td:nth-child(2), .day td:nth-child(3), .day td:nth-child(4) { display: none; } td { white-space: normal; } td.num { white-space: nowrap; }
+  #find { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: no-preference) { .btn, #side a, .tabs button { transition: background-color .12s, border-color .12s; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="side" aria-label="Main">
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#3d6cf0"/><path d="M9 8v16M16 12v12M23 6v18" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>Trade Ledger</div>
+    <button class="btn primary" data-act="add">Add trades</button>
+    <a href="#dashboard">Dashboard</a><a href="#trades">Trade log</a><a href="#journal">Daily journal</a><a href="#reports">Reports</a><a href="#setups">Setups</a><a href="#settings">Settings</a>
+    <div class="foot">Saved only in this browser. Back up from Settings.</div>
+  </nav>
+  <main></main>
+</div>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<dialog id="zoom" style="width:min(1400px,calc(100vw - 24px))"></dialog>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script>
+/* =====================================================================
+   ENGINE: CSV parsing, broker formats, and matching fills into trades.
+   No page code in here, so it can be tested on its own.
+   ===================================================================== */
+const Engine = (() => {
+  const EPS = 1e-6;
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const pad = n => String(n).padStart(2, '0');
+
+  /* ---------- basic parsing ---------- */
+  function parseCSV(text) {
+    text = text.replace(/^﻿/, '');
+    const head = text.split(/\r?\n/).slice(0, 30).join('\n');
+    const count = c => head.split(c).length;
+    const delim = count('\t') > count(',') ? '\t' : count(';') > count(',') * 2 ? ';' : ',';
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+        else cell += c;
+      } else if (c === '"' && cell.trim() === '') { quoted = true; cell = ''; }
+      else if (c === delim) { row.push(cell.trim()); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell.trim()); rows.push(row); row = []; cell = '';
+      } else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell.trim()); rows.push(row); }
+    return rows.filter(r => r.some(x => x !== ''));
+  }
+
+  function num(v) {
+    if (v == null) return NaN;
+    if (typeof v === 'number') return v;
+    let s = String(v).trim();
+    if (!s) return NaN;
+    const neg = /^\(.*\)$/.test(s) || /^[^\d.]*-/.test(s);
+    s = s.replace(/,/g, '').match(/\d*\.?\d+(?:e[-+]?\d+)?|\d+/i);
+    if (!s) return NaN;
+    const n = parseFloat(s[0]);
+    return neg ? -n : n;
+  }
+  const num0 = v => { const n = num(v); return isFinite(n) ? n : 0; };
+
+  function validDate(y, m, d) {
+    y = +y; m = +m; d = +d;
+    if (y < 100) y += 2000;
+    const t = new Date(Date.UTC(y, m - 1, d));
+    if (y < 1980 || y > 2100 || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return '';
+    return `${y}-${pad(m)}-${pad(d)}`;
+  }
+
+  /* Returns 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM:SS'. Times are kept as written in the file. */
+  function parseDate(v, dayFirst) {
+    let s = String(v || '').trim().replace(/\s+as of\s+.*$/i, '');
+    if (!s) return '';
+    let date = '', rest = '', m;
+    if ((m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(.*)$/))) { date = validDate(m[1], m[2], m[3]); rest = m[4]; }
+    else if ((m = s.match(/^(\d{4})(\d{2})(\d{2})(?!\d)(.*)$/))) { date = validDate(m[1], m[2], m[3]); rest = m[4]; }
+    else if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})(?!\d)(.*)$/))) {
+      date = dayFirst ? validDate(m[3], m[2], m[1]) : validDate(m[3], m[1], m[2]); rest = m[4];
+    }
+    else if ((m = s.match(/^(\d{1,2})[\s-]*([A-Za-z]{3})[a-z]*[\s-]*'?(\d{4}|\d{2})(?!\d)(.*)$/)) && MONTHS[m[2].toLowerCase()]) {
+      date = validDate(m[3], MONTHS[m[2].toLowerCase()], m[1]); rest = m[4];
+    }
+    else if ((m = s.match(/^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+'?(\d{4}|\d{2})(?!\d)(.*)$/)) && MONTHS[m[1].toLowerCase()]) {
+      date = validDate(m[3], MONTHS[m[1].toLowerCase()], m[2]); rest = m[4];
+    }
+    if (!date) return '';
+    const t = parseTime(rest);
+    return t ? `${date}T${t}` : date;
+  }
+
+  function parseTime(v) {
+    const s = String(v || '').trim().replace(/^[T;,\s]+/, '');
+    let m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([AaPp][Mm])?/) || s.match(/^(\d{2})(\d{2})(\d{2})(?!\d)/);
+    if (!m) return '';
+    let h = +m[1];
+    if (m[4]) h = (h % 12) + (/p/i.test(m[4]) ? 12 : 0);
+    if (h > 23 || +m[2] > 59) return '';
+    return `${pad(h)}:${m[2]}:${m[3] || '00'}`;
+  }
+
+  const strikeOf = s => Math.round(parseFloat(String(s).replace(/,/g, '')) * 1000) / 1000;
+  const rightOf = s => /^c/i.test(String(s || '').trim()) ? 'C' : /^p/i.test(String(s || '').trim()) ? 'P' : '';
+
+  /* Understands the common ways brokers write an option contract. */
+  function parseOption(v) {
+    const s = String(v || '').trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!s) return null;
+    const ROOT = '([A-Z][A-Z.\\/]{0,6}\\d?)';
+    let m, r;
+    const make = (root, expiry, right, strike) => expiry && right && strike > 0 ? { symbol: root, expiry, right, strike } : null;
+    // AAPL240119C00190000, .AAPL240119C190, -AAPL240119C190
+    if ((m = s.match(new RegExp(`^[.\\-]?\\s*${ROOT}\\s*(\\d{2})(\\d{2})(\\d{2})([CP])(\\d+(?:\\.\\d+)?)$`)))) {
+      const strike = m[6].length === 8 && !m[6].includes('.') ? parseInt(m[6], 10) / 1000 : parseFloat(m[6]);
+      if ((r = make(m[1], validDate(m[2], m[3], m[4]), m[5], strike))) return r;
+    }
+    // AAPL 1/19/2024 Call $190.00
+    if ((m = s.match(new RegExp(`${ROOT} (\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}) (CALL|PUT|C|P) \\$?([\\d,.]+)`))))
+      if ((r = make(m[1], parseDate(m[2]), m[3][0], strikeOf(m[4])))) return r;
+    // AAPL 01/19/2024 190.00 C
+    if ((m = s.match(new RegExp(`${ROOT} (\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}) \\$?([\\d,.]+) ?(CALL|PUT|C|P)\\b`))))
+      if ((r = make(m[1], parseDate(m[2]), m[4][0], strikeOf(m[3])))) return r;
+    // AAPL Jan 19 '24 $190 Call  /  AAPL JAN 19 2024 190 CALL
+    if ((m = s.match(new RegExp(`${ROOT} ([A-Z]{3}) (\\d{1,2}),? '?(\\d{2,4}) \\$?([\\d,.]+) ?(CALL|PUT|C|P)\\b`))))
+      if ((r = make(m[1], parseDate(`${m[2]} ${m[3]} ${m[4]}`), m[6][0], strikeOf(m[5])))) return r;
+    // AAPL 19JAN24 190 C
+    if ((m = s.match(new RegExp(`${ROOT} (\\d{1,2} ?[A-Z]{3} ?\\d{2,4}) \\$?([\\d,.]+) ?(CALL|PUT|C|P)\\b`))))
+      if ((r = make(m[1], parseDate(m[2]), m[4][0], strikeOf(m[3])))) return r;
+    return null;
+  }
+
+  /* Turns a broker's action text into {side, effect, kind}. */
+  function parseAction(v) {
+    const s = String(v || '').toLowerCase().replace(/[_\-]+/g, ' ').trim();
+    if (!s) return null;
+    const effect = /\bopen(ing)?\b|\bbto\b|\bsto\b/.test(s) ? 'open' : /\bclos(e|ing)\b|\bstc\b|\bbtc\b/.test(s) ? 'close' : '';
+    if (/sell short|sold short|short sale|short sell/.test(s)) return { side: 'sell', effect: 'open', kind: 'trade' };
+    if (/\bcover\b/.test(s)) return { side: 'buy', effect: 'close', kind: 'trade' };
+    if (/\b(buy|bought|bot|bto|btc)\b|^b$/.test(s)) return { side: 'buy', effect, kind: 'trade' };
+    if (/\b(sell|sold|sld|sto|stc)\b|^s$/.test(s)) return { side: 'sell', effect, kind: 'trade' };
+    if (/expir/.test(s)) return { side: '', effect: 'close', kind: 'expire' };
+    if (/assign/.test(s)) return { side: '', effect: 'close', kind: 'assign' };
+    if (/exercis/.test(s)) return { side: '', effect: 'close', kind: 'exercise' };
+    return null;
+  }
+
+  const normHead = h => String(h || '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9#\/]+/g, ' ').trim();
+  const cleanSym = s => String(s || '').trim().toUpperCase().replace(/^[\-.\s]+/, '').replace(/\s+/g, ' ');
+  const INDEX_ROOT = { SPXW: 'SPX', NDXP: 'NDX', RUTW: 'RUT', VIXW: 'VIX', XSPW: 'XSP' };
+
+  function mkExec(o) {
+    const e = {
+      t: o.t || '', symbol: cleanSym(o.symbol), asset: o.right ? 'option' : 'stock',
+      side: o.side || '', effect: o.effect || '', kind: o.kind || 'trade',
+      qty: Math.abs(num0(o.qty)), price: Math.abs(num0(o.price)), fees: Math.round(num0(o.fees) * 1e4) / 1e4,
+      account: o.account || '',
+    };
+    if (o.right) Object.assign(e, {
+      right: o.right, strike: o.strike, expiry: String(o.expiry).slice(0, 10), mult: o.mult || 100,
+      symbol: INDEX_ROOT[e.symbol] || e.symbol,
+    });
+    else e.mult = 1;
+    return e;
+  }
+  function problem(e) {
+    if (!e.t) return 'no readable date';
+    if (!e.symbol) return 'no symbol';
+    if (!(e.qty > 0)) return 'no quantity';
+    if (e.kind === 'trade' && !e.side) return 'no buy or sell side';
+    return '';
+  }
+
+  /* ---------- broker formats ---------- */
+  function tableParser(name, needs, read, opts = {}) {
+    return {
+      name, newestFirst: !!opts.newestFirst,
+      find(rows) {
+        for (let i = 0; i < Math.min(rows.length, 60); i++) {
+          const h = rows[i].map(normHead);
+          if (needs.every(n => Array.isArray(n) ? n.some(x => h.includes(x)) : h.includes(n))) return i;
+        }
+        return -1;
+      },
+      parse(rows, at, skip) {
+        const h = rows[at].map(normHead), out = [];
+        for (let i = at + 1; i < rows.length; i++) {
+          const r = rows[i];
+          if (r.length < 3) continue;
+          const get = (...names) => { for (const n of names) { const k = h.indexOf(n); if (k >= 0 && r[k] != null && r[k] !== '') return r[k]; } return ''; };
+          const res = read(get, r);
+          if (typeof res === 'string') { skip(res); continue; }
+          if (!res) continue;
+          const bad = problem(res);
+          if (bad) skip(bad); else out.push(res);
+        }
+        return out;
+      },
+    };
+  }
+
+  const NOT_TRADE = 'not a stock or option trade (dividend, transfer, interest…)';
+
+  /* For brokers that label shorts explicitly, a plain "Sell" of stock always closes shares. */
+  function closeOnPlainSell(a, isOption) {
+    if (!isOption && a.side === 'sell' && !a.effect) return { ...a, effect: 'close' };
+    return a;
+  }
+
+  const BROKERS = [
+    tableParser('Robinhood', ['activity date', 'instrument', 'trans code', 'quantity', 'price'], get => {
+      const code = get('trans code').toUpperCase();
+      const map = {
+        BUY: ['buy', '', 'trade'], SELL: ['sell', 'close', 'trade'], BTO: ['buy', 'open', 'trade'], STC: ['sell', 'close', 'trade'],
+        STO: ['sell', 'open', 'trade'], BTC: ['buy', 'close', 'trade'], OEXP: ['', 'close', 'expire'], OASGN: ['', 'close', 'assign'], OEXCS: ['', 'close', 'exercise'],
+      }[code];
+      if (!map) return NOT_TRADE;
+      const isOpt = code.length > 4 || /^(BTO|STC|STO|BTC|OEXP)$/.test(code);
+      const opt = isOpt ? parseOption(get('description').replace(/^option expiration for /i, '')) : null;
+      if (isOpt && !opt) return 'option contract not recognised';
+      const qty = Math.abs(num0(get('quantity'))), amt = Math.abs(num0(get('amount'))), mult = opt ? 100 : 1;
+      let price = Math.abs(num0(get('price'))), fees = 0;
+      if (map[2] === 'trade' && amt && qty && price) {          // fees are only visible inside Amount
+        const gross = qty * price * mult, diff = map[0] === 'buy' ? amt - gross : gross - amt;
+        if (diff >= 0 && diff < Math.max(5, gross * 0.05)) fees = Math.round(diff * 100) / 100;
+        else price = amt / qty / mult;
+      }
+      return mkExec({ t: parseDate(get('activity date')), symbol: get('instrument'), ...(opt || {}), side: map[0], effect: map[1], kind: map[2], qty, price, fees });
+    }, { newestFirst: true }),
+
+    tableParser('tastytrade', ['date', 'type', 'action', 'instrument type', 'value', 'quantity', 'root symbol'], get => {
+      const type = get('type'), inst = get('instrument type').toLowerCase();
+      if (!/trade|receive deliver/i.test(type)) return NOT_TRADE;
+      if (inst && !/^equity( option)?$/.test(inst)) return 'futures or crypto row';
+      const sub = get('sub type');
+      const a = /expir|assign|exercis/i.test(sub) && /option/.test(inst) ? parseAction(sub) : parseAction(get('action'));
+      if (!a) return NOT_TRADE;
+      const isOpt = /option/.test(inst), mult = isOpt ? num0(get('multiplier')) || 100 : 1;
+      const qty = Math.abs(num0(get('quantity'))), value = Math.abs(num0(get('value')));
+      return mkExec({
+        t: parseDate(get('date')), symbol: isOpt ? get('underlying symbol', 'root symbol') : get('symbol'),
+        ...(isOpt ? { right: rightOf(get('call or put')), strike: num(get('strike price')), expiry: parseDate(get('expiration date')), mult } : {}),
+        ...a, qty, price: a.kind === 'trade' && qty ? value / qty / mult : 0,
+        fees: -(num0(get('commissions')) + num0(get('fees'))),
+      });
+    }, { newestFirst: true }),
+
+    tableParser('Charles Schwab', ['date', 'action', 'symbol', 'quantity', 'price', ['fees comm', 'fees & comm', 'fees and comm']], get => {
+      const text = get('action');
+      let a = parseAction(text);
+      if (!a && /reinvest shares/i.test(text)) a = { side: 'buy', effect: '', kind: 'trade' };
+      if (!a) return NOT_TRADE;
+      const opt = parseOption(get('symbol'));
+      if (a.kind !== 'trade' && !opt) return NOT_TRADE;
+      a = closeOnPlainSell(a, !!opt);
+      return mkExec({ t: parseDate(get('date')), symbol: get('symbol'), ...(opt || {}), ...a, qty: get('quantity'), price: get('price'), fees: get('fees comm', 'fees and comm') });
+    }, { newestFirst: true }),
+
+    tableParser('Fidelity', [['run date', 'date'], 'action', 'symbol', 'quantity', ['commission', 'fees'], 'amount', 'settlement date'], get => {
+      const text = get('action');
+      let a = parseAction(text);
+      if (/reinvestment/i.test(text)) a = { side: 'buy', effect: '', kind: 'trade' };
+      if (!a || /money market/i.test(text + get('description', 'security description'))) return NOT_TRADE;
+      const opt = parseOption(get('symbol'));
+      if (a.kind !== 'trade' && !opt) return NOT_TRADE;
+      a = closeOnPlainSell(a, !!opt);
+      return mkExec({
+        t: parseDate(get('run date', 'date')), symbol: get('symbol'), ...(opt || {}), ...a, qty: get('quantity'), price: get('price'),
+        fees: Math.abs(num0(get('commission'))) + Math.abs(num0(get('fees'))), account: get('account'),
+      });
+    }, { newestFirst: true }),
+
+    tableParser('E*TRADE', [['transactiondate', 'transaction date', 'trade date'], ['transactiontype', 'transaction type', 'activity type'], 'symbol', 'quantity', 'price', 'commission', 'description'], get => {
+      let a = parseAction(get('transactiontype', 'transaction type', 'activity type'));
+      if (!a) return NOT_TRADE;
+      const opt = parseOption(get('symbol')) || parseOption(get('description'));
+      if (a.kind !== 'trade' && !opt) return NOT_TRADE;
+      a = closeOnPlainSell(a, !!opt);
+      return mkExec({ t: parseDate(get('transactiondate', 'trade date', 'transaction date')), symbol: get('symbol'), ...(opt || {}), ...a, qty: get('quantity'), price: get('price'), fees: Math.abs(num0(get('commission'))) });
+    }, { newestFirst: true }),
+
+    tableParser('Webull', ['symbol', 'side', 'status', 'filled', 'avg price', 'filled time'], get => {
+      const qty = num0(get('filled'));
+      if (!qty || !/fill/i.test(get('status'))) return 'cancelled or unfilled order';
+      const a = parseAction(get('side'));
+      if (!a) return NOT_TRADE;
+      const opt = parseOption(get('symbol'));
+      return mkExec({ t: parseDate(get('filled time')), symbol: get('symbol'), ...(opt || {}), ...a, qty, price: get('avg price') });
+    }, { newestFirst: true }),
+
+    tableParser('Interactive Brokers (Flex)', ['symbol', 'quantity', ['tradeprice', 'trade price'], ['buy/sell'], ['ibcommission', 'ib commission', 'commission']], get => {
+      const cls = get('assetclass', 'asset class').toUpperCase();
+      if (cls && !/^(STK|OPT)$/.test(cls)) return 'futures, forex or other asset';
+      const level = get('levelofdetail').toUpperCase();
+      if (level && !/EXECUTION|ORDER/.test(level)) return 'summary row';
+      const a = parseAction(get('buy/sell').replace(/\(.*\)/, ''));
+      if (!a) return NOT_TRADE;
+      const oc = get('open/closeindicator', 'open/close indicator').toUpperCase();
+      const opt = parseOption(get('symbol')) || (rightOf(get('put/call')) ? { symbol: get('underlyingsymbol', 'underlying symbol'), right: rightOf(get('put/call')), strike: num(get('strike')), expiry: parseDate(get('expiry')) } : null);
+      return mkExec({
+        t: parseDate(get('datetime', 'date/time', 'tradedate', 'trade date')), symbol: get('symbol'), ...(opt || {}), ...a,
+        effect: oc === 'O' ? 'open' : oc === 'C' ? 'close' : '', qty: get('quantity'), price: get('tradeprice', 'trade price'),
+        fees: -num0(get('ibcommission', 'ib commission', 'commission')), mult: opt ? num0(get('multiplier')) || 100 : 1, account: get('clientaccountid'),
+      });
+    }),
+
+    { // Interactive Brokers activity statement: every line starts with its section name
+      name: 'Interactive Brokers (Activity)',
+      find: rows => rows.findIndex(r => r[0] === 'Trades' && r[1] === 'Header'),
+      parse(rows, at, skip) {
+        const out = [], data = rows.filter(r => r[0] === 'Trades');
+        const level = data.some(r => r[1] === 'Data' && r[2] === 'Order') ? 'Order' : 'Trade';
+        let h = [];
+        for (const r of data) {
+          if (r[1] === 'Header') { h = r.map(normHead); continue; }
+          if (r[1] !== 'Data' || r[2] !== level) continue;
+          const get = n => r[h.indexOf(n)] || '';
+          const cat = get('asset category'), isOpt = /option/i.test(cat);
+          if (!/^stocks|options/i.test(cat) || /future/i.test(cat)) { skip('futures, forex or other asset'); continue; }
+          const opt = isOpt ? parseOption(get('symbol')) : null;
+          if (isOpt && !opt) { skip('option contract not recognised'); continue; }
+          const q = num0(get('quantity')), code = get('code').split(/[;\s]+/);
+          const both = code.includes('O') && code.includes('C');
+          const e = mkExec({
+            t: parseDate(get('date/time')), symbol: get('symbol'), ...(opt || {}), side: q < 0 ? 'sell' : 'buy',
+            effect: both ? '' : code.includes('O') ? 'open' : code.includes('C') ? 'close' : '',
+            qty: q, price: get('t price'), fees: -num0(get('comm/fee') || get('comm in usd')),
+          });
+          const bad = problem(e);
+          if (bad) skip(bad); else out.push(e);
+        }
+        return out;
+      },
+    },
+
+    { // thinkorswim account statement: the "Account Trade History" section
+      name: 'thinkorswim',
+      find: rows => rows.findIndex(r => { const h = r.map(normHead); return h.includes('exec time') && h.includes('pos effect') && h.includes('side'); }),
+      parse(rows, at, skip) {
+        const h = rows[at].map(normHead), out = [];
+        let last = '';
+        for (let i = at + 1; i < rows.length; i++) {
+          const r = rows[i];
+          if (r.length < 8) break;                                // next section of the statement
+          const get = n => r[h.indexOf(n)] || '';
+          const t = parseDate(get('exec time')) || last;           // spread legs leave the time blank
+          last = t;
+          const a = parseAction(get('side')), type = get('type').toUpperCase();
+          if (!a) continue;
+          if (/FUTURE|FOREX/.test(type) || get('symbol').startsWith('/')) { skip('futures, forex or other asset'); continue; }
+          const eff = get('pos effect').toUpperCase(), right = /^(CALL|PUT)$/.test(type) ? type[0] : '';
+          const e = mkExec({
+            t, symbol: get('symbol'), ...a, effect: /OPEN/.test(eff) ? 'open' : /CLOSE/.test(eff) ? 'close' : '',
+            ...(right ? { right, strike: num(get('strike')), expiry: parseDate(get('exp')) } : {}), qty: get('qty'), price: get('price'),
+          });
+          const bad = problem(e);
+          if (bad) skip(bad); else out.push(e);
+        }
+        return out;
+      },
+    },
+  ];
+
+  /* ---------- any other CSV: match columns by name, user can correct ---------- */
+  const FIELDS = {
+    fills: [
+      ['date', 'Date', true, ['date', 'trade date', 'date/time', 'datetime', 'exec time', 'execution time', 'filled time', 'fill time', 'time', 'transaction date', 'activity date']],
+      ['time', 'Time (if separate)', false, ['time', 'trade time', 'execution time']],
+      ['symbol', 'Symbol', true, ['symbol', 'ticker', 'instrument', 'underlying', 'contract', 'security']],
+      ['side', 'Buy / sell', false, ['side', 'action', 'buy/sell', 'b/s', 'type', 'transaction type', 'transaction']],
+      ['qty', 'Quantity', true, ['quantity', 'qty', 'shares', 'contracts', 'size', 'filled qty', 'filled', 'volume']],
+      ['price', 'Price', true, ['price', 'fill price', 'avg price', 'average price', 'execution price', 'trade price']],
+      ['fees', 'Fees', false, ['fees', 'commission', 'commissions', 'fee', 'fees comm', 'commission/fees']],
+      ['effect', 'Open / close', false, ['open/close', 'position effect', 'pos effect', 'effect']],
+      ['right', 'Call / put', false, ['call/put', 'put/call', 'option type', 'call or put', 'right', 'c/p']],
+      ['strike', 'Strike', false, ['strike', 'strike price']],
+      ['expiry', 'Expiration', false, ['expiration', 'expiry', 'expiration date', 'exp', 'exp date']],
+      ['account', 'Account', false, ['account', 'account name']],
+    ],
+    trades: [
+      ['date', 'Entry date', true, ['entry date', 'open date', 'opened', 'entry time', 'open time', 'date opened', 'entry', 'boughttimestamp']],
+      ['closeDate', 'Exit date', true, ['exit date', 'close date', 'closed', 'exit time', 'close time', 'date closed', 'soldtimestamp']],
+      ['symbol', 'Symbol', true, ['symbol', 'ticker', 'instrument', 'underlying', 'contract']],
+      ['side', 'Long / short', false, ['side', 'direction', 'long/short', 'position', 'type', 'market pos']],
+      ['qty', 'Quantity', true, ['quantity', 'qty', 'shares', 'contracts', 'size']],
+      ['price', 'Entry price', true, ['entry price', 'open price', 'avg entry', 'buy price', 'average entry']],
+      ['exit', 'Exit price', true, ['exit price', 'close price', 'avg exit', 'sell price', 'average exit']],
+      ['fees', 'Fees', false, ['fees', 'commission', 'commissions', 'fee']],
+      ['right', 'Call / put', false, ['call/put', 'put/call', 'option type', 'right', 'c/p']],
+      ['strike', 'Strike', false, ['strike', 'strike price']],
+      ['expiry', 'Expiration', false, ['expiration', 'expiry', 'expiration date', 'exp']],
+      ['account', 'Account', false, ['account', 'account name']],
+    ],
+  };
+
+  function guessMapping(rows) {
+    let at = 0, best = -1;
+    rows.slice(0, 30).forEach((r, i) => {                          // the header is the row with most known names
+      const h = r.map(normHead);
+      const score = [...FIELDS.fills, ...FIELDS.trades].filter(f => f[3].some(n => h.includes(n))).length;
+      if (score > best) { best = score; at = i; }
+    });
+    const h = rows[at].map(normHead);
+    const build = mode => {
+      const map = {}, used = new Set();
+      for (const [key, , , names] of FIELDS[mode]) {
+        map[key] = -1;
+        for (const n of names) { const k = h.indexOf(n); if (k >= 0 && !used.has(k)) { map[key] = k; used.add(k); break; } }
+      }
+      return map;
+    };
+    const trades = build('trades');
+    const mode = trades.closeDate >= 0 && trades.exit >= 0 ? 'trades' : 'fills';
+    return { mode, header: at, cols: mode === 'trades' ? trades : build('fills'), dayFirst: false, build };
+  }
+
+  function parseGeneric(rows, map, skip) {
+    const out = [], c = map.cols;
+    for (const r of rows.slice(map.header + 1)) {
+      const get = k => c[k] >= 0 ? r[c[k]] || '' : '';
+      let t = parseDate(get('date'), map.dayFirst);
+      const tm = parseTime(get('time'));
+      if (t && tm && t.length === 10) t += 'T' + tm;
+      const right = rightOf(get('right'));
+      const opt = right && num(get('strike')) > 0 && parseDate(get('expiry'), map.dayFirst)
+        ? { right, strike: num(get('strike')), expiry: parseDate(get('expiry'), map.dayFirst) } : parseOption(get('symbol'));
+      const base = { symbol: get('symbol'), ...(opt || {}), qty: get('qty'), account: get('account') };
+      if (opt && !opt.symbol) base.symbol = get('symbol').split(' ')[0];
+      if (map.mode === 'trades') {
+        const short = /short|sell|^s$/i.test(get('side'));
+        const a = mkExec({ ...base, t, price: get('price'), side: short ? 'sell' : 'buy', effect: 'open' });
+        const b = mkExec({ ...base, t: parseDate(get('closeDate'), map.dayFirst), price: get('exit'), side: short ? 'buy' : 'sell', effect: 'close', fees: Math.abs(num0(get('fees'))) });
+        const bad = problem(a) || (get('exit') && problem(b)) || (isNaN(num(get('price'))) ? 'no price' : '');
+        if (bad) { skip(bad); continue; }
+        out.push(a); if (get('exit')) out.push(b); else a.fees = b.fees;
+        continue;
+      }
+      const q = num(get('qty'));
+      let a = parseAction(get('side'));
+      if (!a && c.side < 0 && q) a = { side: q < 0 ? 'sell' : 'buy', effect: '', kind: 'trade' };   // signed quantity
+      if (!a) { skip('no buy or sell side'); continue; }
+      const eff = get('effect').toLowerCase();
+      if (/open|^o$/.test(eff)) a.effect = 'open'; else if (/clos|^c$/.test(eff)) a.effect = 'close';
+      if (a.kind === 'trade' && isNaN(num(get('price')))) { skip('no price'); continue; }
+      const e = mkExec({ ...base, t, ...a, price: get('price'), fees: Math.abs(num0(get('fees'))) });
+      const bad = problem(e);
+      if (bad) skip(bad); else out.push(e);
+    }
+    return out;
+  }
+
+  /* Reads a file. Returns {broker, execs, skipped, mapping?}. Pass a mapping to force the generic reader. */
+  function readFile(text, mapping) {
+    const rows = parseCSV(text), skipped = {};
+    const skip = why => { skipped[why] = (skipped[why] || 0) + 1; };
+    let broker = '', execs = [], newestFirst = false, map = mapping || null;
+    if (!map) for (const b of BROKERS) {
+      const at = b.find(rows);
+      if (at < 0) continue;
+      broker = b.name; newestFirst = b.newestFirst;
+      execs = b.parse(rows, at, skip);
+      break;
+    }
+    if (!broker && rows.length) { map = map || guessMapping(rows); execs = parseGeneric(rows, map, skip); }
+    // keep fills in time order, whichever way round the file lists them
+    if (execs.length > 1) {
+      const a = execs[0].t.slice(0, 10), z = execs[execs.length - 1].t.slice(0, 10);
+      if (a > z || (a === z && newestFirst)) execs.reverse();
+    }
+    execs.forEach((e, i) => { e.seq = i; });
+    return { broker, execs, skipped, mapping: map, rows };
+  }
+
+  /* ---------- duplicates ---------- */
+  const r6 = n => Math.round(n * 1e6) / 1e6;
+  const fillKey = e => [e.account, e.t, e.symbol, e.right ? `${e.expiry}${e.right}${e.strike}` : 'S', e.side, e.kind, r6(e.qty), r6(e.price)].join('|');
+
+  /* Gives each fill a stable id. Identical fills inside one file are kept (#1, #2…);
+     the same fills arriving again in a later file get the same ids and are dropped. */
+  function dedupe(existing, incoming) {
+    const have = new Set(existing.map(e => e.id)), seen = {}, fresh = [];
+    for (const e of incoming) {
+      const k = fillKey(e);
+      seen[k] = (seen[k] || 0) + 1;
+      const id = `${k}#${seen[k]}`;
+      if (!have.has(id)) fresh.push({ ...e, id });
+    }
+    return { fresh, duplicates: incoming.length - fresh.length };
+  }
+
+  /* ---------- matching fills into trades ---------- */
+  const instKey = e => [e.account, e.symbol, e.right ? `${e.expiry}|${e.right}|${e.strike}` : 'S'].join('|');
+  const sortKey = e => e.kind === 'trade' ? e.t : e.t.slice(0, 10) + 'T24';
+
+  function matchInstrument(list, unmatched) {
+    list.sort((a, b) => sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : (a.batch || 0) - (b.batch || 0) || a.seq - b.seq);
+    const trades = [];
+    let cur = null, pos = 0;
+
+    const start = (e, suffix) => {
+      cur = {
+        id: e.id + suffix, account: e.account, asset: e.asset, symbol: e.symbol, mult: e.mult, right: e.right, strike: e.strike, expiry: e.expiry,
+        dir: e.side === 'buy' ? 1 : -1, openTime: e.t, closeTime: '', opened: 0, openValue: 0, closed: 0, closeValue: 0, gross: 0, fees: 0, avg: 0, fills: [],
+      };
+      trades.push(cur);
+    };
+    const step = (e) => {
+      let left = e.qty, flip = 0;
+      while (left > EPS) {
+        const side = e.kind === 'trade' ? (e.side === 'buy' ? 1 : -1) : -Math.sign(pos);
+        const closing = pos !== 0 && side === -Math.sign(pos);
+        if (!closing) {
+          if (e.effect === 'close' || e.kind !== 'trade') { unmatched.push({ ...e, qty: left }); return; }
+          if (!cur) start(e, flip ? '~' + flip : '');
+          const fee = e.fees * left / e.qty;
+          cur.avg = (cur.avg * Math.abs(pos) + e.price * left) / (Math.abs(pos) + left);
+          cur.opened += left; cur.openValue += e.price * left; cur.fees += fee; pos += side * left;
+          cur.fills.push({ ...e, qty: left, fees: fee, role: 'open' });
+          return;
+        }
+        const q = Math.min(left, Math.abs(pos)), fee = e.fees * q / e.qty, price = e.kind === 'trade' ? e.price : 0;
+        cur.gross += (price - cur.avg) * q * cur.mult * Math.sign(pos);
+        cur.closed += q; cur.closeValue += price * q; cur.fees += fee; pos += side * q; left -= q;
+        cur.fills.push({ ...e, qty: q, fees: fee, price, role: 'close' });
+        if (Math.abs(pos) < EPS) { pos = 0; cur.closeTime = e.t; cur = null; flip++; }
+      }
+    };
+
+    for (let i = 0; i < list.length;) {
+      // Fills with a date but no time: if the file order would close before opening, put opens first.
+      const day = list[i].t;
+      let j = i + 1;
+      while (j < list.length && day.length === 10 && list[j].t === day) j++;
+      let run = list.slice(i, j);
+      if (run.length > 1) {
+        let p = pos, broken = false;
+        for (const e of run) {
+          const s = e.kind !== 'trade' ? -Math.sign(p) : e.side === 'buy' ? 1 : -1;
+          if (e.effect === 'close' && (p === 0 || s === Math.sign(p) || Math.abs(p) < e.qty - EPS)) broken = true;
+          p += s * e.qty;
+        }
+        if (broken) run = [...run.filter(e => e.effect !== 'close'), ...run.filter(e => e.effect === 'close')];
+      }
+      run.forEach(step);
+      i = j;
+    }
+
+    for (const t of trades) {
+      t.remaining = Math.max(0, t.opened - t.closed);
+      if (t.remaining < EPS) t.remaining = 0;
+      t.status = t.remaining ? 'open' : 'closed';
+      t.qty = t.opened;
+      t.entry = t.openValue / t.opened;
+      t.exit = t.closed ? t.closeValue / t.closed : null;
+      t.net = t.gross - t.fees;
+      t.basis = t.entry * t.qty * t.mult;
+      t.outcome = (t.fills.find(f => f.kind !== 'trade') || {}).kind || '';
+      t.strategy = t.asset === 'stock' ? (t.dir > 0 ? 'Long stock' : 'Short stock') : `${t.dir > 0 ? 'Long' : 'Short'} ${t.right === 'C' ? 'call' : 'put'}`;
+      t.legs = [t];
+    }
+    return trades;
+  }
+
+  function nameSpread(legs) {
+    const cash = legs.reduce((s, l) => s + l.dir * l.entry, 0);     // > 0 paid a debit, < 0 took a credit
+    const kind = cash > 0 ? 'debit' : 'credit';
+    const rights = new Set(legs.map(l => l.right)), exps = new Set(legs.map(l => l.expiry)), strikes = new Set(legs.map(l => l.strike)), dirs = new Set(legs.map(l => l.dir));
+    if (legs.length === 2 && rights.size === 1 && dirs.size === 2) {
+      if (exps.size === 1) return `${legs[0].right === 'C' ? 'Call' : 'Put'} ${kind} spread`;
+      return strikes.size === 1 ? 'Calendar spread' : 'Diagonal spread';
+    }
+    if (legs.length === 2 && rights.size === 2 && exps.size === 1 && dirs.size === 1) return `${legs[0].dir > 0 ? 'Long' : 'Short'} ${strikes.size === 1 ? 'straddle' : 'strangle'}`;
+    if (legs.length === 2 && rights.size === 2 && dirs.size === 2) return 'Risk reversal';
+    if (legs.length === 4 && rights.size === 2 && exps.size === 1 && legs.filter(l => l.right === 'C').length === 2
+      && ['C', 'P'].every(r => new Set(legs.filter(l => l.right === r).map(l => l.dir)).size === 2)) return strikes.size === 3 ? 'Iron butterfly' : 'Iron condor';
+    if (legs.length === 3 && rights.size === 1 && exps.size === 1 && dirs.size === 2) return 'Butterfly';
+    return 'Multi-leg';
+  }
+
+  function combine(legs) {
+    const sum = f => legs.reduce((s, l) => s + f(l), 0);
+    legs = [...legs].sort((a, b) => a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.strike - b.strike || (a.right < b.right ? -1 : 1));
+    const strategy = nameSpread(legs), first = legs[0];
+    const qty = Math.min(...legs.map(l => l.qty));
+    const entry = sum(l => l.dir * l.entry * l.qty) / qty, closed = legs.every(l => l.status === 'closed');
+    let basis = Math.abs(entry) * qty * 100;
+    // Defined-risk credit positions: measure return against the most that could be lost.
+    if (entry < 0 && /spread$|^Iron/.test(strategy) && !/Calendar|Diagonal/.test(strategy)) {
+      const widths = ['C', 'P'].map(r => legs.filter(l => l.right === r).map(l => l.strike)).filter(a => a.length === 2).map(a => Math.abs(a[0] - a[1]));
+      const risk = (Math.max(...widths) + entry) * 100 * qty;
+      if (risk > 0) basis = risk;
+    }
+    const ids = legs.map(l => l.id).sort();
+    return {
+      id: 'combo:' + ids[0], account: first.account, asset: 'option', symbol: first.symbol, mult: 100, right: '', strike: null,
+      expiry: first.expiry, dir: entry >= 0 ? 1 : -1, openTime: first.openTime, closeTime: closed ? legs.map(l => l.closeTime).sort().pop() : '',
+      qty, remaining: legs.reduce((m, l) => Math.max(m, l.remaining), 0), entry: Math.abs(entry),
+      exit: closed ? Math.abs(sum(l => l.dir * l.exit * l.qty) / qty) : null,
+      gross: sum(l => l.gross), fees: sum(l => l.fees), net: sum(l => l.net), basis, status: closed ? 'closed' : 'open', strategy, legs,
+      outcome: legs.every(l => l.outcome === 'expire') ? 'expire' : legs.some(l => l.outcome === 'assign') ? 'assign' : '', fills: legs.flatMap(l => l.fills),
+    };
+  }
+
+  /* Option legs opened at the same moment on the same underlying become one spread. */
+  function groupSpreads(trades, split) {
+    const buckets = new Map(), out = [];
+    for (const t of trades) {
+      if (t.asset !== 'option') { out.push(t); continue; }
+      const k = [t.account, t.symbol, t.openTime].join('|');
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(t);
+    }
+    for (const legs of buckets.values()) {
+      const timed = legs[0].openTime.length > 10, sameQty = new Set(legs.map(l => l.qty)).size === 1;
+      const mixed = new Set(legs.map(l => l.dir)).size === 2;
+      // Without a time of day, only a long leg paired with a short leg of equal size is safe to combine.
+      const ok = legs.length >= 2 && legs.length <= 4 && (timed ? sameQty || (legs.length === 3 && mixed) : sameQty && mixed && legs.length !== 3 && nameSpread(legs) !== 'Multi-leg');
+      if (!ok) { out.push(...legs); continue; }
+      const c = combine(legs);
+      if (split && split[c.id]) out.push(...legs.map(l => ({ ...l, splitFrom: c.id }))); else out.push(c);
+    }
+    return out;
+  }
+
+  function buildTrades(execs, opts = {}) {
+    const by = new Map(), unmatched = [];
+    for (const e of execs) {
+      const k = instKey(e);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push({ ...e });
+    }
+    let trades = [];
+    for (const list of by.values()) trades.push(...matchInstrument(list, unmatched));
+    if (opts.group !== false) trades = groupSpreads(trades, opts.split);
+    trades.sort((a, b) => (a.closeTime || a.openTime) < (b.closeTime || b.openTime) ? -1 : 1);
+    return { trades, unmatched };
+  }
+
+  /* ---------- statistics ---------- */
+  function stats(closed) {
+    const t = [...closed].sort((a, b) => a.closeTime < b.closeTime ? -1 : a.closeTime > b.closeTime ? 1 : 0);
+    const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+    const wins = t.filter(x => x.net > 0.005), losses = t.filter(x => x.net < -0.005);
+    const days = {};
+    for (const x of t) { const d = x.closeTime.slice(0, 10); (days[d] = days[d] || { date: d, net: 0, trades: [] }).net += x.net; days[d].trades.push(x); }
+    const daily = Object.values(days).sort((a, b) => a.date < b.date ? -1 : 1);
+    let eq = 0, peak = 0, maxDD = 0, ws = 0, ls = 0, maxW = 0, maxL = 0;
+    const curve = t.map(x => {
+      eq += x.net; peak = Math.max(peak, eq); maxDD = Math.min(maxDD, eq - peak);
+      if (x.net > 0.005) { ws++; ls = 0; } else if (x.net < -0.005) { ls++; ws = 0; } else { ws = ls = 0; }
+      maxW = Math.max(maxW, ws); maxL = Math.max(maxL, ls);
+      return { trade: x, eq, dd: eq - peak };
+    });
+    const winSum = sum(wins, x => x.net), lossSum = -sum(losses, x => x.net), net = sum(t, x => x.net);
+    const avgWin = wins.length ? winSum / wins.length : 0, avgLoss = losses.length ? lossSum / losses.length : 0;
+    return {
+      n: t.length, net, gross: sum(t, x => x.gross), fees: sum(t, x => x.fees), wins: wins.length, losses: losses.length, flat: t.length - wins.length - losses.length,
+      winRate: t.length ? wins.length / t.length : null, profitFactor: lossSum ? winSum / lossSum : winSum ? Infinity : null,
+      expectancy: t.length ? net / t.length : null, avgWin, avgLoss, ratio: avgLoss ? avgWin / avgLoss : null,
+      best: t.length ? Math.max(...t.map(x => x.net)) : null, worst: t.length ? Math.min(...t.map(x => x.net)) : null,
+      maxDD, maxW, maxL, daily, curve, dayWins: daily.filter(d => d.net > 0.005).length, dayLosses: daily.filter(d => d.net < -0.005).length,
+    };
+  }
+
+  return { parseCSV, parseDate, parseTime, parseOption, parseAction, num, readFile, guessMapping, FIELDS, dedupe, buildTrades, stats, mkExec, BROKERS: BROKERS.map(b => b.name) };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+</script>
+<script>
+/* =====================================================================
+   APP: storage, pages, charts and dialogs.
+   ===================================================================== */
+(() => {
+  const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---------- formatting ---------- */
+  const usd = (n, d = 2) => n == null || !isFinite(n) ? (n === Infinity ? '∞' : '–') : (n < -0.004 ? '−' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const pnl = (n, d = 2) => n == null ? '–' : `<span class="${n > 0.004 ? 'gain' : n < -0.004 ? 'loss' : ''}">${n > 0.004 ? '+' : ''}${usd(n, d)}</span>`;
+  const pct = (n, d = 1) => n == null || !isFinite(n) ? '–' : (n < 0 ? '−' : '') + Math.abs(n * 100).toFixed(d) + '%';
+  const dec = (n, d = 2) => n == null ? '–' : n === Infinity ? '∞' : n.toFixed(d);
+  const price = n => n == null ? '–' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const qty = n => +(+n).toFixed(4) + '';
+  const MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), DOW = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const toDate = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+  const day = (s, yr) => { if (!s) return '–'; const d = toDate(s); return `${MON[d.getMonth()]} ${d.getDate()}${yr === false ? '' : ', ' + d.getFullYear()}`; };
+  const clock = s => s.length > 10 ? s.slice(11, 16) : '';
+  const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+  const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+  const strikeText = k => k == null ? '' : +k + '';
+  function contract(t) {
+    if (t.asset === 'stock') return t.strategy;
+    if (t.legs.length > 1) return `${t.strategy}, ${[...new Set(t.legs.map(l => strikeText(l.strike)))].sort((a, b) => a - b).join('/')} exp ${day(t.expiry, false)}`;
+    return `${t.strategy} ${strikeText(t.strike)}, exp ${day(t.expiry, false)}`;
+  }
+  function held(t) {
+    if (!t.closeTime) return '–';
+    if (t.openTime.length > 10 && t.closeTime.length > 10) {
+      const m = Math.max(0, (new Date(t.closeTime) - new Date(t.openTime)) / 6e4);
+      if (m < 60) return `${Math.round(m)}m`;
+      if (m < 1440) return `${Math.floor(m / 60)}h ${Math.round(m % 60)}m`;
+    }
+    const d = daysBetween(t.openTime, t.closeTime);
+    return d ? plural(d, 'day') : 'Same day';
+  }
+
+  /* ---------- storage (IndexedDB, in this browser only) ---------- */
+  const DB = {
+    db: null, mem: { imgs: {} },
+    open() {
+      return new Promise(res => {
+        try {
+          const r = indexedDB.open('trade-ledger', 1);
+          r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('imgs', { keyPath: 'id' }); };
+          r.onsuccess = () => { this.db = r.result; res(true); };
+          r.onerror = r.onblocked = () => res(false);
+        } catch { res(false); }
+      });
+    },
+    run(store, mode, fn) {
+      return new Promise((res, rej) => {
+        const tx = this.db.transaction(store, mode), q = fn(tx.objectStore(store));
+        tx.oncomplete = () => res(q && q.result); tx.onerror = tx.onabort = () => rej(tx.error);
+      });
+    },
+    get: k => DB.db ? DB.run('kv', 'readonly', s => s.get(k)) : Promise.resolve(DB.mem[k]),
+    set: (k, v) => DB.db ? DB.run('kv', 'readwrite', s => s.put(v, k)) : Promise.resolve(void (DB.mem[k] = v)),
+    imgs: () => DB.db ? DB.run('imgs', 'readonly', s => s.getAll()) : Promise.resolve(Object.values(DB.mem.imgs)),
+    putImg: v => DB.db ? DB.run('imgs', 'readwrite', s => s.put(v)) : Promise.resolve(void (DB.mem.imgs[v.id] = v)),
+    delImg: id => DB.db ? DB.run('imgs', 'readwrite', s => s.delete(id)) : Promise.resolve(void delete DB.mem.imgs[id]),
+    clearImgs: () => DB.db ? DB.run('imgs', 'readwrite', s => s.clear()) : Promise.resolve(void (DB.mem.imgs = {})),
+  };
+  const blank = () => ({ v: 1, execs: [], notes: {}, days: {}, setups: [], split: {}, batches: [], sample: false, settings: { theme: '', group: true, ignore: '', fees: true } });
+  let S = blank();
+  const bus = 'BroadcastChannel' in window ? new BroadcastChannel('trade-ledger') : null;
+  let saving = Promise.resolve();
+  function save() {
+    const copy = JSON.parse(JSON.stringify(S));
+    saving = saving.then(() => DB.set('state', copy)).then(() => bus && bus.postMessage('changed'))
+      .catch(() => toast('Could not save. Your browser may be out of storage. Download a backup from Settings.'));
+    return saving;
+  }
+  if (bus) bus.onmessage = async () => { const s = await DB.get('state'); if (s) { S = { ...blank(), ...s, settings: { ...blank().settings, ...s.settings } }; rebuild(); if (!$('dialog[open]')) render(); } };
+
+  /* ---------- derived data ---------- */
+  let ALL = [], UNMATCHED = [];
+  const ignored = () => new Set(S.settings.ignore.toUpperCase().split(/[\s,]+/).filter(Boolean));
+  function rebuild() {
+    const ig = ignored(), r = Engine.buildTrades(S.execs.filter(e => !ig.has(e.symbol)), { group: S.settings.group, split: S.split });
+    ALL = r.trades; UNMATCHED = r.unmatched;
+    // With fees switched off, every profit figure in the journal uses the result before fees.
+    if (!S.settings.fees) for (const t of ALL) { t.net = t.gross; t.legs.forEach(l => { l.net = l.gross; }); }
+  }
+  const noteOf = id => S.notes[id] || {};
+  const setupName = id => (S.setups.find(s => s.id === id) || {}).name || '';
+  const F = { range: 'all', from: '', to: '', asset: '', account: '', symbol: '', setup: '' };
+  function rangeOf() {
+    const n = new Date(), t = iso(n), back = d => iso(new Date(n.getFullYear(), n.getMonth(), n.getDate() - d));
+    return {
+      all: ['', ''], today: [t, t], week: [back(n.getDay()), t], month: [t.slice(0, 8) + '01', t], lastmonth: [iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), iso(new Date(n.getFullYear(), n.getMonth(), 0))],
+      d30: [back(29), t], d90: [back(89), t], ytd: [t.slice(0, 4) + '-01-01', t], custom: [F.from, F.to],
+    }[F.range];
+  }
+  const plWord = () => S.settings.fees ? 'Net' : 'Before fees';
+  const passes = (t, asset = F.asset) => (!asset || t.asset === asset) && (!F.account || t.account === F.account) && (!F.symbol || t.symbol === F.symbol)
+    && (!F.setup || (F.setup === '-' ? !noteOf(t.id).setup : noteOf(t.id).setup === F.setup));
+  function inRange(t) { const [a, b] = rangeOf(), d = (t.closeTime || t.openTime).slice(0, 10); return (!a || d >= a) && (!b || d <= b); }
+  const closedTrades = any => ALL.filter(t => t.status === 'closed' && passes(t) && (any || inRange(t)));
+  const openTrades = () => ALL.filter(t => t.status === 'open' && passes(t));
+
+  /* ---------- small UI helpers ---------- */
+  let toastTimer;
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200); }
+  function download(name, text, type) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function dialog(title, body) {
+    const d = $('#dlg');
+    d.innerHTML = `<div class="head"><h2 id="dlgT">${title}</h2><button class="x" data-act="close" aria-label="Close">×</button></div><div class="body">${body}</div>`;
+    if (!d.open) d.showModal();
+    d.scrollTop = 0;
+    return d;
+  }
+  const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(cur ?? '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const field = (label, html) => `<label class="f">${label}${html}</label>`;
+
+  /* ---------- charts ---------- */
+  const TIPS = [];
+  function niceTicks(lo, hi, n = 5) {
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+    const out = []; for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step - 1e-9) * step + step / 1e6; v += step) out.push(Math.abs(v) < step / 1e6 ? 0 : v);
+    return out;
+  }
+  const short = n => (n < 0 ? '−' : '') + '$' + (Math.abs(n) >= 1e4 ? +(Math.abs(n) / 1e3).toFixed(1) + 'k' : Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) < 10 && n % 1 ? 1 : 0 }));
+  /* points: [{v, label, tip}] */
+  function chart(kind, points, name, h = 250, color = 'var(--accent)') {
+    if (!points.length) return '<p class="muted">No closed trades in this view.</p>';
+    const W = innerWidth < 760 ? 360 : 640, L = 56, R = 12, T = 10, B = 26, vals = points.map(p => p.v);
+    const ticks = niceTicks(Math.min(0, ...vals), Math.max(0, ...vals)), lo = ticks[0], hi = ticks[ticks.length - 1];
+    const y = v => T + (hi - v) / (hi - lo) * (h - T - B), n = points.length, band = (W - L - R) / n;
+    const x = i => kind === 'bar' ? L + band * (i + .5) : n === 1 ? (L + W - R) / 2 : L + i / (n - 1) * (W - L - R);
+    let s = ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="${t === 0 ? 'zero' : 'grid'}"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${short(t)}</text>`).join('');
+    const every = Math.max(1, Math.ceil(n / (W < 500 ? 4 : 6)));
+    for (let i = 0; i < n; i += every) { if (i && W - R - x(i) < 22) break; s += `<text x="${x(i)}" y="${h - 6}" text-anchor="${kind !== 'bar' && i === 0 && n > 1 ? 'start' : 'middle'}">${esc(points[i].label)}</text>`; }
+    if (kind === 'bar') {
+      const w = Math.min(24, Math.max(1, band - 2));
+      s += points.map((p, i) => {
+        const up = p.v >= 0, hgt = Math.max(1, Math.abs(y(p.v) - y(0))), r = Math.min(3, w / 2, hgt), x0 = x(i) - w / 2, x1 = x0 + w, y0 = y(0), ye = up ? y0 - hgt : y0 + hgt, k = up ? r : -r;
+        return `<path d="M${x0} ${y0}V${ye + k}Q${x0} ${ye} ${x0 + r} ${ye}H${x1 - r}Q${x1} ${ye} ${x1} ${ye + k}V${y0}Z" fill="var(--${up ? 'gain' : 'loss'})"/>`;
+      }).join('');
+    } else {
+      const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join('');
+      s += `<path d="${line}L${x(n - 1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="${color}" fill-opacity=".1"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+      if (n === 1) s += `<circle cx="${x(0)}" cy="${y(points[0].v)}" r="4" fill="${color}"/>`;
+    }
+    const id = TIPS.push({ points, x, y, n, kind, W, color, L, R }) - 1;
+    return `<div class="chart" data-chart="${id}"><svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(name)}">${s}<g class="hov"></g><rect x="${L}" y="0" width="${W - L - R}" height="${h - B}" fill="transparent"/></svg></div>`;
+  }
+  document.addEventListener('pointermove', e => {
+    const c = e.target.closest && e.target.closest('[data-chart]'), tip = $('#tip');
+    $$('.hov').forEach(g => { if (!c || !c.contains(g)) g.innerHTML = ''; });
+    if (!c) { tip.hidden = true; return; }
+    const o = TIPS[c.dataset.chart], svg = $('svg', c), b = svg.getBoundingClientRect(), px = (e.clientX - b.left) / b.width * o.W, inner = o.W - o.L - o.R;
+    const i = Math.max(0, Math.min(o.n - 1, o.kind === 'bar' ? Math.floor((px - o.L) / inner * o.n) : Math.round((px - o.L) / inner * (o.n - 1))));
+    const p = o.points[i], X = o.x(i), h = svg.viewBox.baseVal.height;
+    $('.hov', c).innerHTML = `<line class="cross" x1="${X}" x2="${X}" y1="8" y2="${h - 26}"/>` + (o.kind === 'line' ? `<circle cx="${X}" cy="${o.y(p.v)}" r="4.5" fill="${o.color}" stroke="var(--surface)" stroke-width="2"/>` : '');
+    tip.innerHTML = `<b>${usd(p.v)}</b>${esc(p.tip)}`; tip.hidden = false;
+    const w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, e.clientX + (e.clientX + w + 24 > innerWidth ? -w - 14 : 14))) + 'px'; tip.style.top = Math.max(6, e.clientY - 54) + 'px';
+  });
+
+  /* ---------- pages ---------- */
+  const PAGES = { dashboard: 'Dashboard', trades: 'Trade log', journal: 'Daily journal', reports: 'Reports', setups: 'Setups', settings: 'Settings' };
+  const ui = { tab: 'all', sort: 'closeTime', desc: true, limit: 100, report: 'overview', month: '', days: 15, find: '' };
+  const page = () => { const p = location.hash.slice(1).split('/')[0]; return PAGES[p] ? p : 'dashboard'; };
+
+  function filters() {
+    const uniq = k => [...new Set(ALL.map(t => t[k]))].sort();
+    const acc = uniq('account');
+    const sel = (k, label, list) => `<select data-f="${k}" aria-label="${label}">${opts(list, F[k])}</select>`;
+    return sel('range', 'Date range', [['all', 'All time'], ['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['d30', 'Last 30 days'], ['d90', 'Last 90 days'], ['ytd', 'Year to date'], ['custom', 'Custom dates']])
+      + (F.range === 'custom' ? `<input type="date" data-f="from" aria-label="From" value="${F.from}"><input type="date" data-f="to" aria-label="To" value="${F.to}">` : '')
+      + (acc.length > 1 ? sel('account', 'Account', [['', 'All accounts'], ...acc.map(a => [a, a || 'Main account'])]) : '')
+      + sel('symbol', 'Symbol', [['', 'All symbols'], ...uniq('symbol').map(s => [s, s])])
+      + (S.setups.length ? sel('setup', 'Setup', [['', 'All setups'], ...S.setups.map(s => [s.id, s.name]), ['-', 'No setup']]) : '');
+  }
+
+  /* Stocks / options switch (each button shows its own profit) and the fees switch. */
+  function switches() {
+    const total = k => ALL.reduce((s, t) => s + (t.status === 'closed' && inRange(t) && passes(t, k) ? t.net : 0), 0);
+    return `<div class="switches"><div class="seg" role="group" aria-label="Show stocks, options or both">${[['', 'All'], ['stock', 'Stocks'], ['option', 'Options']].map(([k, l]) => `<button data-asset-view="${k}" aria-pressed="${F.asset === k}"><span>${l}</span><b>${pnl(total(k))}</b></button>`).join('')}</div>
+    <label class="switch"><input type="checkbox" role="switch" id="fees"${S.settings.fees ? ' checked' : ''}><i aria-hidden="true"></i><span>Include fees</span></label></div>`;
+  }
+
+  function render() {
+    const p = page(); TIPS.length = 0; $('#tip').hidden = true;
+    $$('#side a').forEach(a => a.hash === '#' + p ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    const nav = $('#side'), cur = $('#side [aria-current]'); if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - 130;
+    document.title = PAGES[p] + ' · Trade Ledger';
+    const has = S.execs.length > 0, filtered = has && !['setups', 'settings'].includes(p);
+    let body = !has && !['setups', 'settings'].includes(p) ? emptyView() : VIEWS[p]();
+    if (S.sample) body = `<div class="note"><span>You're looking at <b>made-up sample trades</b>. They disappear when you import your own.</span><button class="btn sm" data-act="clear-sample">Remove sample trades</button></div>` + body;
+    $('main').innerHTML = `<div class="top"><h1>${PAGES[p]}</h1>${filtered ? filters() : ''}</div>${filtered ? switches() : ''}<div class="stack">${body}</div>`;
+  }
+
+  const emptyView = () => `<section class="card empty"><h2>Import your first trades</h2><p>Export your transaction history from your broker as a CSV file and add it here. Stock and option fills are matched into trades automatically.</p><div class="row"><button class="btn primary" data-act="add">Import a CSV file</button><button class="btn" data-act="sample">Explore with sample trades</button></div><p class="small">Everything stays in this browser. Nothing is uploaded.</p></section>`;
+
+  const tradeRow = t => `<tr data-trade="${esc(t.id)}"><td>${day(t.closeTime || t.openTime, false)}</td><td><button class="sym">${esc(t.symbol)}</button> <span class="muted">${esc(contract(t))}</span></td><td class="num">${pnl(t.net)}</td></tr>`;
+
+  const VIEWS = {
+    dashboard() {
+      const list = closedTrades(), s = Engine.stats(list), open = openTrades();
+      let cum = 0;
+      const line = s.daily.map(d => ({ v: (cum += d.net), label: day(d.date, false), tip: `total after ${day(d.date)}` }));
+      const bars = s.daily.map(d => ({ v: d.net, label: day(d.date, false), tip: `${day(d.date)}, ${plural(d.trades.length, 'trade')}` }));
+      const split = ['option', 'stock'].map(a => [a === 'option' ? 'Options' : 'Stocks', Engine.stats(list.filter(t => t.asset === a))]).filter(x => x[1].n);
+      return `${unmatchedNote()}${kpis(s)}
+      <div class="g2"><section class="card"><header><h2>Cumulative profit and loss</h2></header>${chart('line', line, 'Cumulative net profit and loss by day')}</section>
+      <section class="card"><header><h2>Profit and loss by day</h2></header>${chart('bar', bars, 'Net profit and loss for each trading day')}</section></div>
+      <div class="g-cal"><section class="card" id="cal">${calendar()}</section>
+      <div class="stack"><section class="card"><header><h2>Options and stocks</h2></header><div class="scroll"><table><thead><tr><th></th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Per trade</th><th class="num">${plWord()}</th></tr></thead><tbody>${split.map(([n, x]) => `<tr><td>${n}</td><td class="num">${x.n}</td><td class="num">${pct(x.winRate)}</td><td class="num">${pnl(x.expectancy)}</td><td class="num">${pnl(x.net)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No closed trades in this view.</td></tr>'}</tbody></table></div></section>
+      <section class="card"><header><h2>Recent trades</h2><a class="link" href="#trades">See all</a></header><div class="scroll"><table><tbody>${[...list].reverse().slice(0, 8).map(tradeRow).join('') || '<tr><td class="muted">No closed trades in this view.</td></tr>'}</tbody></table></div></section></div></div>
+      ${open.length ? openCard(open) : ''}`;
+    },
+
+    trades() {
+      const list = closedTrades(), open = openTrades().filter(inRange);
+      const tabs = { all: ['All', [...list, ...open]], win: ['Winners', list.filter(t => t.net > 0.005)], loss: ['Losers', list.filter(t => t.net < -0.005)], open: ['Open', open], todo: ['Not reviewed', list.filter(t => !reviewed(t.id))] };
+      const q = ui.find.trim().toLowerCase();
+      let rows = tabs[ui.tab][1].filter(t => !q || `${t.symbol} ${contract(t)} ${noteOf(t.id).notes || ''} ${(noteOf(t.id).mistakes || []).join(' ')} ${setupName(noteOf(t.id).setup)}`.toLowerCase().includes(q));
+      const key = { closeTime: t => t.closeTime || '9', openTime: t => t.openTime, symbol: t => t.symbol, strategy: t => t.strategy, qty: t => t.qty, entry: t => t.entry, exit: t => t.exit ?? -1, fees: t => t.fees, net: t => t.net, ret: t => t.net / t.basis }[ui.sort];
+      rows = rows.map((t, i) => [t, i]).sort(([a, i], [b, j]) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : i - j) * (ui.desc ? -1 : 1); }).map(x => x[0]);
+      const cols = [['closeTime', 'Closed'], ['openTime', 'Opened'], ['symbol', 'Symbol'], ['strategy', 'Trade'], ['qty', 'Qty', 1], ['entry', 'Entry', 1], ['exit', 'Exit', 1], ['fees', 'Fees', 1], ['net', plWord(), 1], ['ret', 'Return', 1]];
+      return `${kpis(Engine.stats(list))}<section class="card"><header><div class="tabs">${Object.entries(tabs).map(([k, [l, a]]) => `<button data-tab="${k}" aria-pressed="${ui.tab === k}">${l} <span class="small">${a.length}</span></button>`).join('')}</div><div class="row"><input id="find" type="search" placeholder="Search trades and notes" aria-label="Search trades and notes" value="${esc(ui.find)}"><button class="btn" data-act="export">Export CSV</button></div></header>
+      <div class="scroll"><table><thead><tr>${cols.map(([k, l, n]) => `<th class="${n ? 'num' : ''}"${ui.sort === k ? ` aria-sort="${ui.desc ? 'descending' : 'ascending'}"` : ''}><button data-sort="${k}">${l}${ui.sort === k ? (ui.desc ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}<th>Setup and review</th></tr></thead><tbody>${rows.slice(0, ui.limit).map(t => {
+        const n = noteOf(t.id);
+        return `<tr data-trade="${esc(t.id)}"><td>${t.closeTime ? day(t.closeTime) : '<span class="tag">Open</span>'}</td><td>${day(t.openTime, false)} ${clock(t.openTime)}</td><td><button class="sym">${esc(t.symbol)}</button></td><td>${esc(contract(t))}</td><td class="num">${qty(t.qty)}</td><td class="num">${price(t.entry)}</td><td class="num">${price(t.exit)}</td><td class="num">${usd(t.fees)}</td><td class="num">${t.status === 'open' && !t.fills.some(f => f.role === 'close') ? '–' : pnl(t.net)}</td><td class="num">${t.status === 'open' ? '–' : pct(t.net / t.basis)}</td><td>${n.setup && setupName(n.setup) ? `<span class="tag set">${esc(setupName(n.setup))}</span> ` : ''}${n.grade ? `<span class="tag">${esc(n.grade)}</span> ` : ''}${(n.mistakes || []).map(m => `<span class="tag bad">${esc(m)}</span>`).join(' ')}${n.notes ? ' <span class="muted small">Has notes</span>' : ''}</td></tr>`;
+      }).join('') || '<tr><td colspan="11" class="muted">No trades match.</td></tr>'}</tbody></table></div>${rows.length > ui.limit ? `<p style="margin-top:12px"><button class="btn" data-act="more">Show more (${rows.length - ui.limit} left)</button></p>` : ''}</section>`;
+    },
+
+    journal() {
+      const s = Engine.stats(closedTrades()), [a, b] = rangeOf(), map = new Map(s.daily.map(d => [d.date, d]));
+      for (const d of Object.keys(S.days)) if (!map.has(d) && (!a || d >= a) && (!b || d <= b)) map.set(d, { date: d, net: 0, trades: [] });
+      const target = location.hash.split('/')[1];
+      if (/^\d{4}-\d\d-\d\d$/.test(target || '') && !map.has(target)) map.set(target, { date: target, net: 0, trades: [] });
+      const days = [...map.values()].sort((x, y) => x.date < y.date ? 1 : -1), at = days.findIndex(d => d.date === target);
+      const n = Math.max(ui.days, at + 3);
+      return `<div class="row between"><span class="muted">${plural(days.length, 'day')}</span><div class="row"><input type="date" id="jdate" aria-label="Journal date" value="${iso(new Date())}"><button class="btn" data-act="jadd">Write for this date</button></div></div>` + days.slice(0, n).map(d => {
+        const e = S.days[d.date] || {}, x = Engine.stats(d.trades);
+        return `<section class="card day" id="d-${d.date}"><header><h2>${DOW[toDate(d.date).getDay()]}, ${day(d.date)} &nbsp;${d.trades.length ? pnl(d.net) : ''}</h2><select data-day="${d.date}" data-k="mood" aria-label="Mood">${opts([['', 'Mood'], ...['Focused', 'Calm', 'Confident', 'Anxious', 'Frustrated', 'Impulsive', 'Tired'].map(m => [m, m])], e.mood)}</select></header>
+        ${d.trades.length ? `<p class="muted" style="margin-bottom:8px">${plural(x.n, 'trade')}, ${x.wins} won and ${x.losses} lost, ${usd(x.fees)} in fees${S.settings.fees ? '' : ' not included'}</p><div class="scroll"><table><tbody>${d.trades.map(t => `<tr data-trade="${esc(t.id)}"><td><button class="sym">${esc(t.symbol)}</button> <span class="muted">${esc(contract(t))}</span></td><td class="num">${qty(t.qty)}</td><td class="num">${price(t.entry)} → ${price(t.exit)}</td><td>${esc(setupName(noteOf(t.id).setup))}</td><td class="num">${pnl(t.net)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <div class="g2" style="margin-top:12px">${field('Plan before the open', `<textarea data-day="${d.date}" data-k="plan" placeholder="Bias, key levels, max loss for the day">${esc(e.plan)}</textarea>`)}${field('Review after the close', `<textarea data-day="${d.date}" data-k="review" placeholder="What went to plan, what didn't, one thing to change">${esc(e.review)}</textarea>`)}</div></section>`;
+      }).join('') + (days.length > n ? `<p><button class="btn" data-act="moredays">Show earlier days</button></p>` : '') + (days.length ? '' : '<section class="card empty"><p>No trading days in this date range.</p></section>');
+    },
+
+    reports() {
+      const list = closedTrades(), timed = list.some(t => t.openTime.length > 10);
+      const bucket = (v, edges) => edges.find(e => v <= e[0])[1];
+      const R = {
+        overview: ['Overview'],
+        symbol: ['Symbol', t => [t.symbol]],
+        strategy: ['Strategy', t => [t.strategy]],
+        month: ['Month', t => [t.closeTime.slice(0, 7)], k => `${MON[+k.slice(5) - 1]} ${k.slice(0, 4)}`],
+        weekday: ['Weekday', t => [toDate(t.closeTime).getDay()], k => DOW[k]],
+        ...(timed ? { hour: ['Time of entry', t => t.openTime.length > 10 ? [t.openTime.slice(11, 13)] : [], k => `${+k % 12 || 12} ${+k < 12 ? 'AM' : 'PM'}`] } : {}),
+        hold: ['Hold time', t => [bucket(daysBetween(t.openTime, t.closeTime), [[0, '0Same day'], [1, '1Overnight'], [5, '22 to 5 days'], [20, '36 to 20 days'], [1e9, '4Over 20 days']])], k => k.slice(1)],
+        dte: ['Days to expiration', t => t.asset === 'option' ? [bucket(daysBetween(t.openTime, t.expiry), [[0, '00 days (0DTE)'], [1, '11 day'], [2, '22 days'], [7, '33 to 7 days'], [30, '48 to 30 days'], [1e9, '5Over 30 days']])] : [], k => k.slice(1)],
+        size: ['Position size', t => [bucket(t.basis, [[500, '0Under $500'], [1000, '1$500 to $1,000'], [2000, '2$1,000 to $2,000'], [5000, '3$2,000 to $5,000'], [1e12, '4Over $5,000']])], k => k.slice(1)],
+        setup: ['Setup', t => [setupName(noteOf(t.id).setup) || '~'], k => k === '~' ? 'No setup' : k],
+        mistake: ['Mistakes', t => noteOf(t.id).mistakes || []],
+        grade: ['Grade', t => noteOf(t.id).grade ? [noteOf(t.id).grade] : []],
+      };
+      if (!R[ui.report]) ui.report = 'overview';
+      const nav = `<div class="tabs">${Object.entries(R).map(([k, v]) => `<button data-report="${k}" aria-pressed="${ui.report === k}">${v[0]}</button>`).join('')}</div>`;
+      if (ui.report === 'overview') return nav + overview(Engine.stats(list), list);
+      const [title, get, label = k => k] = R[ui.report], g = {};
+      for (const t of list) for (const k of get(t)) (g[k] = g[k] || []).push(t);
+      let rows = Object.entries(g).map(([k, ts]) => ({ k, label: label(k), s: Engine.stats(ts) }));
+      rows.sort(['symbol', 'strategy', 'setup', 'mistake'].includes(ui.report) ? (a, b) => b.s.net - a.s.net : (a, b) => a.k < b.k ? -1 : 1);
+      if (!rows.length) return nav + `<section class="card empty"><p>${['mistake', 'grade'].includes(ui.report) ? 'Open a trade and fill in its review to see results here.' : 'No closed trades in this view.'}</p></section>`;
+      const lo = Math.min(0, ...rows.map(r => r.s.net)), hi = Math.max(0, ...rows.map(r => r.s.net)), span = hi - lo || 1, zero = -lo / span * 100;
+      return nav + `<section class="card"><header><h2>Results by ${title.toLowerCase()}</h2></header><div class="scroll"><table><thead><tr><th>${title}</th><th class="num">${plWord()}</th><th style="width:34%"></th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Profit factor</th><th class="num">Avg win</th><th class="num">Avg loss</th><th class="num">Avg per trade</th></tr></thead><tbody>${rows.map(({ label, s }) => `<tr><td><b>${esc(label)}</b></td><td class="num">${pnl(s.net)}</td><td><div class="bar" style="--zero:${zero}%"><i style="left:${s.net >= 0 ? zero : zero + s.net / span * 100}%;width:${Math.abs(s.net) / span * 100}%;background:var(--${s.net >= 0 ? 'gain' : 'loss'});border-radius:${s.net >= 0 ? '0 3px 3px 0' : '3px 0 0 3px'}"></i></div></td><td class="num">${s.n}</td><td class="num">${pct(s.winRate)}</td><td class="num">${dec(s.profitFactor)}</td><td class="num">${s.wins ? usd(s.avgWin) : '–'}</td><td class="num">${s.losses ? usd(-s.avgLoss) : '–'}</td><td class="num">${pnl(s.expectancy)}</td></tr>`).join('')}</tbody></table></div></section>`;
+    },
+
+    setups() {
+      return `<p class="muted">Name the patterns you trade and write down their rules. Tag trades with a setup to see which ones pay.</p>` + S.setups.map(s => {
+        const x = Engine.stats(ALL.filter(t => t.status === 'closed' && noteOf(t.id).setup === s.id));
+        return `<section class="card"><header><input data-setup="${esc(s.id)}" data-k="name" aria-label="Setup name" value="${esc(s.name)}" style="font-weight:650"><div class="row"><span class="muted">${x.n ? `${plural(x.n, 'trade')}, ${pct(x.winRate)} won` : 'No trades tagged'}</span>${x.n ? pnl(x.net) + (S.settings.fees ? '' : '<span class="muted small">before fees</span>') : ''}<button class="btn sm danger" data-act="del-setup" data-id="${esc(s.id)}">Delete</button></div></header>${field('Rules', `<textarea data-setup="${esc(s.id)}" data-k="rules" placeholder="When to enter, where to exit, how much to risk">${esc(s.rules)}</textarea>`)}</section>`;
+      }).join('') + `<form class="card row" data-form="setup"><input name="name" required maxlength="60" placeholder="New setup name" aria-label="New setup name"><button class="btn primary">Add setup</button></form>`;
+    },
+
+    settings() {
+      const st = S.settings;
+      return `<section class="card stack"><h2>Preferences</h2><div class="form">${field('Theme', `<select data-set="theme">${opts([['', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']], st.theme)}</select>`)}${field('Symbols to leave out', `<input data-set="ignore" value="${esc(st.ignore)}" placeholder="SGOV, BIL">`)}</div><p class="muted small">Use "leave out" for cash-like funds you don't want counted as trades. The fills stay saved.</p>
+      <label class="check"><input type="checkbox" data-set="group"${st.group ? ' checked' : ''}><span>Combine option legs opened together into one spread trade</span></label></section>
+      <section class="card stack"><h2>Backup</h2><p class="muted">Your journal lives only in this browser. Clearing site data erases it, and it doesn't sync to other devices. Download a backup regularly, or restore one on another device.</p><div class="row"><button class="btn primary" data-act="backup">Download backup</button><label class="btn">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div></section>
+      <section class="card"><header><h2>Imports</h2></header>${S.batches.length ? `<div class="scroll"><table><thead><tr><th>File</th><th>Broker</th><th>Added</th><th class="num">Fills</th><th></th></tr></thead><tbody>${[...S.batches].reverse().map(b => `<tr><td>${esc(b.name)}</td><td>${esc(b.broker)}</td><td>${day(b.date)}</td><td class="num">${S.execs.filter(e => e.batch === b.id).length}</td><td class="num"><button class="btn sm danger" data-act="del-batch" data-id="${b.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing imported yet.</p>'}</section>
+      <section class="card stack"><h2>Start over</h2><p class="muted">Deletes every trade, note and screenshot in this browser.</p><div><button class="btn danger" data-act="wipe">Delete everything</button></div></section>`;
+    },
+  };
+  const reviewed = id => { const n = noteOf(id); return !!(n.notes || n.setup || n.grade || (n.mistakes || []).length); };
+
+  function kpis(s) {
+    return `<section class="kpis" aria-label="Summary"><div><span>${S.settings.fees ? 'Net profit and loss' : 'Profit and loss before fees'}</span><b>${pnl(s.net)}</b><span>${S.settings.fees ? `${usd(s.gross)} before ${usd(s.fees)} in fees` : `${usd(s.fees)} in fees not included`}, ${plural(s.n, 'trade')}</span></div>
+    <div><span>Win rate</span><b>${pct(s.winRate)}</b><span>${s.wins} won, ${s.losses} lost${s.flat ? `, ${s.flat} flat` : ''}</span></div>
+    <div><span>Profit factor</span><b>${dec(s.profitFactor)}</b><span>${usd(s.expectancy)} per trade</span></div>
+    <div><span>Average win / loss</span><b>${dec(s.ratio)}</b><span>${usd(s.avgWin, 0)} / ${usd(-s.avgLoss, 0)}</span></div>
+    <div><span>Winning days</span><b>${s.daily.length ? pct(s.dayWins / s.daily.length) : '–'}</b><span>${s.dayWins} of ${s.daily.length}</span></div></section>`;
+  }
+  function overview(s, list) {
+    const best = s.daily.reduce((a, d) => !a || d.net > a.net ? d : a, null), worst = s.daily.reduce((a, d) => !a || d.net < a.net ? d : a, null);
+    const rows = [['Net profit and loss', pnl(s.gross - s.fees)], ['Before fees', pnl(s.gross)], ['Fees', usd(s.fees)], ['Closed trades', s.n], ['Won / lost / flat', `${s.wins} / ${s.losses} / ${s.flat}`], ['Win rate', pct(s.winRate)], ['Average win', usd(s.avgWin)], ['Average loss', usd(-s.avgLoss)], ['Profit factor', dec(s.profitFactor)], ['Average per trade', pnl(s.expectancy)], ['Largest win', pnl(s.best)], ['Largest loss', pnl(s.worst)], ['Longest winning streak', s.maxW], ['Longest losing streak', s.maxL], ['Max drawdown', usd(s.maxDD)], ['Trading days', s.daily.length], ['Best day', best ? `${pnl(best.net)} <span class="muted small">${day(best.date, false)}</span>` : '–'], ['Worst day', worst ? `${pnl(worst.net)} <span class="muted small">${day(worst.date, false)}</span>` : '–'], ['Win rate needed to break even', s.avgWin + s.avgLoss ? pct(s.avgLoss / (s.avgWin + s.avgLoss)) : '–'], ['Fees as share of gross wins', s.fees && s.wins ? pct(s.fees / list.reduce((a, t) => a + Math.max(0, t.gross), 0)) : '–']];
+    const pt = k => s.curve.map((c, i) => ({ v: c[k], label: '#' + (i + 1), tip: `trade ${i + 1}: ${c.trade.symbol}, ${day(c.trade.closeTime)}` }));
+    return `<div class="g2" style="align-items:start"><section class="card"><dl class="stats">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></section><div class="stack"><section class="card"><header><h2>Profit and loss trade by trade</h2></header>${chart('line', pt('eq'), 'Cumulative profit and loss by trade', 230)}</section><section class="card"><header><h2>Drawdown from the previous high</h2></header>${chart('line', pt('dd'), 'Drawdown by trade', 200, 'var(--loss)')}</section></div></div>`;
+  }
+  function calendar() {
+    const daily = new Map(Engine.stats(closedTrades(true)).daily.map(d => [d.date, d])), last = [...daily.keys()].pop();
+    if (!ui.month) ui.month = (last || iso(new Date())).slice(0, 7);
+    const [y, m] = ui.month.split('-').map(Number), first = new Date(y, m - 1, 1), n = new Date(y, m, 0).getDate(), today = iso(new Date());
+    let cells = '', week = 0, traded = 0, total = 0;
+    const size = Math.ceil((first.getDay() + n) / 7) * 7;
+    for (let i = 0; i < size; i++) {
+      const d = i - first.getDay() + 1;
+      if (d < 1 || d > n) cells += '<div></div>';
+      else {
+        const k = `${ui.month}-${String(d).padStart(2, '0')}`, x = daily.get(k);
+        if (x) { week += x.net; total += x.net; traded++; }
+        cells += x ? `<button class="d has ${x.net >= 0 ? 'up' : 'down'}${k === today ? ' today' : ''}" data-goto="${k}"><span class="n">${d}</span><b>${pnl(x.net, 0)}</b><small>${plural(x.trades.length, 'trade')}</small></button>`
+          : `<div class="d${k === today ? ' today' : ''}"><span class="n">${d}${S.days[k] ? '<span>note</span>' : ''}</span></div>`;
+      }
+      if (i % 7 === 6) { cells += `<div class="w"><span class="n">Week</span><b>${traded ? pnl(week, 0) : '–'}</b><small>${plural(traded, 'day')}</small></div>`; week = traded = 0; }
+    }
+    return `<header><div class="row"><button class="btn sm" data-month="-1" aria-label="Previous month">‹</button><h2>${MON[m - 1]} ${y}</h2><button class="btn sm" data-month="1" aria-label="Next month">›</button></div><b>${pnl(total)}</b></header><div class="cal">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', ''].map(h => `<div class="h">${h}</div>`).join('')}${cells}</div>`;
+  }
+  function openCard(open) {
+    const t0 = iso(new Date()), exp = open.filter(t => t.asset === 'option' && t.expiry < t0);
+    return `<section class="card"><header><h2>Open positions</h2>${exp.length ? `<button class="btn sm" data-act="expire">Mark ${plural(exp.length, 'expired option')} as worthless</button>` : ''}</header><div class="scroll"><table><thead><tr><th>Symbol</th><th>Position</th><th>Opened</th><th class="num">Qty held</th><th class="num">Avg entry</th><th class="num">Cost</th><th class="num">Realized so far</th></tr></thead><tbody>${open.map(t => {
+      const avg = t.legs.length > 1 ? t.entry : t.avg;
+      return `<tr data-trade="${esc(t.id)}"><td><button class="sym">${esc(t.symbol)}</button></td><td>${esc(contract(t))}</td><td>${day(t.openTime)}</td><td class="num">${qty(t.remaining)}</td><td class="num">${price(avg)}</td><td class="num">${usd(avg * t.remaining * t.mult)}</td><td class="num">${t.fills.some(f => f.role === 'close') ? pnl(t.net) : '–'}</td></tr>`;
+    }).join('')}</tbody></table></div><p class="muted small" style="margin-top:10px">Open positions aren't in the totals above until they're fully closed. This page has no live prices.</p></section>`;
+  }
+  const unmatchedNote = () => UNMATCHED.length ? `<div class="note"><span><b>${plural(UNMATCHED.length, 'sale')} ${UNMATCHED.length === 1 ? 'has' : 'have'} no matching purchase</b> in your files, so ${UNMATCHED.length === 1 ? "it isn't" : "they aren't"} counted.</span><button class="btn sm" data-act="unmatched">Review</button></div>` : '';
+
+  function unmatchedDialog() {
+    const by = {};
+    for (const e of UNMATCHED) { const k = [e.account, e.symbol, e.expiry, e.right, e.strike].join('|'); (by[k] = by[k] || { e, qty: 0, n: 0, first: e.t }).qty += e.qty; by[k].n++; if (e.t < by[k].first) by[k].first = e.t; }
+    UNM = Object.values(by);
+    dialog('Sales with no matching purchase', `<p>These positions were opened before your CSV begins. Import an older file that includes the purchases, or enter what you paid.</p><div class="scroll"><table><thead><tr><th>Symbol</th><th class="num">Qty missing</th><th>First sale</th><th></th></tr></thead><tbody>${UNM.map((u, i) => `<tr><td><b>${esc(u.e.symbol)}</b> ${u.e.right ? `${strikeText(u.e.strike)} ${u.e.right === 'C' ? 'call' : 'put'}` : ''}</td><td class="num">${qty(u.qty)}</td><td>${day(u.first)}</td><td class="num"><button class="btn sm" data-act="add-cost" data-i="${i}">Enter cost</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">If you'd rather not count a cash-like fund such as SGOV at all, leave it out in Settings.</p>`);
+  }
+  let UNM = [];
+
+  /* ---------- trade details ---------- */
+  const MISTAKES = ['Chased entry', 'Sold too early', 'Held too long', 'No plan', 'Oversized', 'Revenge trade', 'Overtrading', 'Ignored stop', 'Averaged down'];
+  async function tradeDialog(id) {
+    const t = ALL.find(x => x.id === id); if (!t) return;
+    const n = noteOf(id), risk = +n.risk > 0 ? +n.risk : 0, mist = [...new Set([...MISTAKES, ...(n.mistakes || [])])];
+    const fact = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
+    dialog(`${esc(t.symbol)} <span class="muted" style="font-weight:500">${esc(contract(t))}</span>`, `
+      <div class="facts">${t.status === 'closed' ? fact(plWord(), pnl(t.net)) + fact('Return', pct(t.net / t.basis)) : fact('Status', `Open, ${qty(t.remaining)} held`)}${fact('Quantity', qty(t.qty))}${fact('Entry', price(t.entry))}${fact('Exit', price(t.exit))}${fact('Fees', usd(t.fees))}${fact('Held', held(t))}${risk && t.status === 'closed' ? fact('Multiple of risk', dec(t.net / risk) + 'R') : ''}${t.outcome ? fact('Ended by', { expire: 'Expiration', assign: 'Assignment', exercise: 'Exercise' }[t.outcome]) : ''}${t.account ? fact('Account', esc(t.account)) : ''}</div>
+      <div class="scroll"><table><thead><tr><th>Date</th><th>Fill</th>${t.legs.length > 1 ? '<th>Leg</th>' : ''}<th class="num">Qty</th><th class="num">Price</th><th class="num">Fees</th></tr></thead><tbody>${[...t.fills].sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0).map(f => `<tr><td>${day(f.t)} ${clock(f.t)}</td><td>${{ trade: f.side === 'buy' ? 'Buy' : 'Sell', expire: 'Expired', assign: 'Assigned', exercise: 'Exercised' }[f.kind]}${f.asset === 'option' && f.kind === 'trade' ? ` to ${f.role}` : ''}</td>${t.legs.length > 1 ? `<td>${strikeText(f.strike)} ${f.right === 'C' ? 'call' : 'put'}</td>` : ''}<td class="num">${qty(f.qty)}</td><td class="num">${price(f.price)}</td><td class="num">${usd(f.fees)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="form">${field('Setup', `<select data-note="setup">${opts([['', 'None'], ...S.setups.map(s => [s.id, s.name])], n.setup)}</select>`)}${field('Grade', `<select data-note="grade">${opts([['', 'Not graded'], ...['A', 'B', 'C', 'D', 'F'].map(g => [g, g])], n.grade)}</select>`)}${field('Planned risk ($)', `<input data-note="risk" inputmode="decimal" value="${esc(n.risk)}" placeholder="Max loss you planned">`)}</div>
+      <fieldset style="border:0;padding:0;margin:0"><legend class="small muted" style="margin-bottom:6px">Mistakes</legend><div class="chips">${mist.map(m => `<label><input type="checkbox" data-mistake="${esc(m)}"${(n.mistakes || []).includes(m) ? ' checked' : ''}>${esc(m)}</label>`).join('')}</div></fieldset>
+      ${field('Notes', `<textarea data-note="notes" placeholder="Why you took it, how it went">${esc(n.notes)}</textarea>`)}
+      <div><div class="row between" style="margin-bottom:8px"><span class="small muted">Screenshots (choose, or paste an image here)</span><label class="btn sm">Add screenshot<input type="file" id="shot" accept="image/*" multiple hidden></label></div><div class="shots" id="shots"></div></div>
+      <div class="row between">${t.legs.length > 1 ? `<button class="btn sm" data-act="split" data-id="${esc(t.id)}">Separate into legs</button>` : t.splitFrom ? `<button class="btn sm" data-act="unsplit" data-id="${esc(t.splitFrom)}">Recombine spread</button>` : '<span></span>'}<button class="btn sm danger" data-act="del-trade">Delete trade</button></div>`);
+    $('#dlg').dataset.trade = id; showShots(id);
+  }
+  async function showShots(id) {
+    const list = (await DB.imgs()).filter(i => i.trade === id), box = $('#shots');
+    if (box) box.innerHTML = list.map(i => `<figure><img src="${esc(i.data)}" alt="Trade screenshot" data-zoom tabindex="0"><button class="btn sm rm" data-act="del-shot" data-id="${esc(i.id)}" aria-label="Delete screenshot">×</button></figure>`).join('');
+  }
+  async function addShots(files) {
+    const id = $('#dlg').dataset.trade;
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      try {
+        const img = new Image(), url = URL.createObjectURL(f); img.src = url; await img.decode();
+        const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = img.naturalWidth * k; c.height = img.naturalHeight * k;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        await DB.putImg({ id: Date.now() + '-' + Math.random().toString(36).slice(2), trade: id, data: c.toDataURL('image/jpeg', .85) });
+      } catch { toast('That image could not be added.'); }
+    }
+    showShots(id);
+  }
+  function setNote(id, k, v) { const n = S.notes[id] = { ...noteOf(id), [k]: v }; if (Object.values(n).every(x => !x || (Array.isArray(x) && !x.length))) delete S.notes[id]; save(); }
+
+  /* ---------- adding trades ---------- */
+  let IMP = [];   // files waiting to be imported
+  const addTabs = cur => `<div class="tabs"><button data-act="add" aria-pressed="${cur === 'csv'}">Import CSV</button><button data-act="manual" aria-pressed="${cur === 'manual'}">Enter by hand</button></div>`;
+  function importDialog() {
+    IMP = [];
+    dialog('Add trades', `${addTabs('csv')}<label class="drop" id="drop"><b>Drop CSV files here</b><br><span class="muted">or click to choose</span><input type="file" id="csv" accept=".csv,.txt,.tsv,text/csv" multiple></label><p class="muted small">Recognizes exports from ${Engine.BROKERS.map(b => b.replace(/ \(.*/, '')).filter((b, i, a) => a.indexOf(b) === i).join(', ')}. For any other file you can match the columns yourself. Importing a file that overlaps an earlier one is fine, repeated fills are skipped.</p><div id="imp" class="stack"></div>`);
+  }
+  async function takeFiles(files) {
+    for (const f of files) { const text = await f.text(); IMP.push({ name: f.name, text, r: Engine.readFile(text), account: '', fee: '' }); }
+    previewImports();
+  }
+  const withFees = f => {
+    const none = f.r.execs.length && f.r.execs.every(e => !e.fees), per = Math.abs(Engine.num(f.fee)) || 0;
+    return f.r.execs.map(e => ({ ...e, account: f.account.trim() || e.account, fees: none && per && e.asset === 'option' && e.kind === 'trade' ? per * e.qty : e.fees }));
+  };
+  function previewImports() {
+    const base = S.sample ? [] : [...S.execs];
+    $('#imp').innerHTML = IMP.map((f, i) => {
+      const { r } = f, ex = withFees(f), d = Engine.dedupe(base, ex); base.push(...d.fresh); f.fresh = d.fresh;
+      const days = ex.map(e => e.t.slice(0, 10)).sort(), m = r.mapping, skipped = Object.entries(r.skipped);
+      const head = m && r.rows[m.header] ? r.rows[m.header] : [];
+      return `<section class="card stack"><div class="row between"><b>${esc(f.name)}</b><span class="tag ${r.broker ? 'set' : ''}">${esc(r.broker || 'Other format')}</span></div>
+      ${ex.length ? `<p>${plural(ex.length, 'fill')} from ${day(days[0])} to ${day(days[days.length - 1])}: ${ex.filter(e => e.asset === 'option').length} option, ${ex.filter(e => e.asset === 'stock').length} stock.${d.duplicates ? ` ${d.duplicates} already in your journal will be skipped.` : ''}</p>` : `<p class="loss">No trades found in this file.${m ? ' Check the columns below.' : ''}</p>`}
+      ${skipped.length ? `<p class="muted small">Rows left out: ${skipped.map(([w, n]) => `${n} ${esc(w)}`).join('; ')}</p>` : ''}
+      ${m ? `<div class="form">${field('Each row is', `<select data-map="mode" data-i="${i}">${opts([['fills', 'One buy or sell'], ['trades', 'A finished trade']], m.mode)}</select>`)}${Engine.FIELDS[m.mode].map(([k, l, req]) => field(l + (req ? ' *' : ''), `<select data-map="${k}" data-i="${i}">${opts([[-1, 'Not in file'], ...head.map((h, j) => [j, h || `Column ${j + 1}`])], m.cols[k] ?? -1)}</select>`)).join('')}</div><label class="check"><input type="checkbox" data-map="dayFirst" data-i="${i}"${m.dayFirst ? ' checked' : ''}><span>Dates are day first (31/12/2026)</span></label>` : ''}
+      <div class="form">${field('Account name (optional)', `<input data-imp="account" data-i="${i}" value="${esc(f.account)}" placeholder="Main account">`)}${ex.length && r.execs.every(e => !e.fees) ? field('Fee per option contract ($)', `<input data-imp="fee" data-i="${i}" inputmode="decimal" value="${esc(f.fee)}" placeholder="None in file">`) : ''}</div></section>`;
+    }).join('') + (IMP.length ? `<div class="row"><button class="btn primary" data-act="do-import"${IMP.some(f => f.fresh.length) ? '' : ' disabled'}>${IMP.some(f => f.fresh.length) ? `Import ${plural(IMP.reduce((n, f) => n + f.fresh.length, 0), 'fill')}` : 'Nothing new to import'}</button></div>` : '');
+  }
+  async function doImport() {
+    if (S.sample) clearSample();
+    let n = 0;
+    for (const f of IMP) {
+      if (!f.fresh.length) continue;
+      const id = Date.now() + n; n += f.fresh.length;
+      S.batches.push({ id, name: f.name, broker: f.r.broker || 'Other format', date: iso(new Date()) });
+      S.execs.push(...f.fresh.map(e => ({ ...e, batch: id })));
+    }
+    ui.month = ''; rebuild(); await save(); $('#dlg').close(); location.hash = '#dashboard'; render(); toast(`Imported ${plural(n, 'fill')}`);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+  function manualDialog(p) {
+    const o = p || {}, opt = !!o.right;
+    dialog(p ? `What did you pay for ${esc(o.symbol)}?` : 'Add trades', `${p ? `<p>Enter the purchase that happened before your file starts. The date must be on or before ${day(o.max)}.</p>` : addTabs('manual')}
+    <form class="stack" data-form="manual"><input type="hidden" name="account" value="${esc(o.account)}"><div class="form">${field('Type', `<select name="asset" data-asset>${opts([['stock', 'Stock'], ['option', 'Option']], opt ? 'option' : 'stock')}</select>`)}${field('Symbol', `<input name="symbol" required maxlength="12" value="${esc(o.symbol)}">`)}${field('Direction', `<select name="dir">${opts([['buy', 'Long (bought first)'], ['sell', 'Short (sold first)']], o.dir || 'buy')}</select>`)}${field('Quantity', `<input name="qty" required inputmode="decimal" value="${esc(o.qty)}">`)}</div>
+    <div class="form" id="optf"${opt ? '' : ' hidden'}>${field('Call or put', `<select name="right">${opts([['C', 'Call'], ['P', 'Put']], o.right)}</select>`)}${field('Strike', `<input name="strike" inputmode="decimal" value="${esc(o.strike)}">`)}${field('Expiration', `<input type="date" name="expiry" value="${esc(o.expiry)}">`)}</div>
+    <div class="form">${field('Entry date', `<input type="date" name="d1" required value="${esc(o.date || iso(new Date()))}"${o.max ? ` max="${o.max}"` : ''}>`)}${p ? '' : field('Entry time (optional)', '<input type="time" name="t1">')}${field(p ? 'Price per share or contract quote' : 'Entry price', '<input name="p1" required inputmode="decimal">')}</div>
+    ${p ? '' : `<div class="form">${field('Exit date', '<input type="date" name="d2">')}${field('Exit time (optional)', '<input type="time" name="t2">')}${field('Exit price', '<input name="p2" inputmode="decimal">')}</div><p class="muted small">Leave the exit blank if the position is still open. Enter option prices per share, as quoted: $2.50, not $250.</p>`}
+    <div class="form">${field('Total fees', '<input name="fees" inputmode="decimal" placeholder="0.00">')}</div><p class="loss" id="ferr" role="alert" hidden></p><div><button class="btn primary">Save</button></div></form>`);
+  }
+  function saveManual(form) {
+    const v = Object.fromEntries(new FormData(form)), N = Engine.num, err = m => { const e = $('#ferr'); e.textContent = m; e.hidden = false; };
+    const isOpt = v.asset === 'option', out = v.d2 || v.p2;
+    if (!(N(v.qty) > 0)) return err('Enter a quantity above zero.');
+    if (!(N(v.p1) >= 0)) return err('Enter the entry price as a number.');
+    if (isOpt && (!(N(v.strike) > 0) || !v.expiry)) return err('Enter the strike and expiration.');
+    if (out && (!v.d2 || !(N(v.p2) >= 0))) return err('Enter both an exit date and an exit price, or leave both blank.');
+    const at = (d, t) => d + (t ? `T${t}:00` : '');
+    if (out && (v.d2 < v.d1 || (v.d2 === v.d1 && v.t1 && v.t2 && v.t2 < v.t1))) return err('The exit is before the entry.');
+    const base = { symbol: v.symbol, account: v.account, qty: v.qty, ...(isOpt ? { right: v.right, strike: N(v.strike), expiry: v.expiry } : {}) };
+    const list = [Engine.mkExec({ ...base, t: at(v.d1, v.t1), side: v.dir, effect: 'open', price: v.p1, fees: out ? 0 : Math.abs(N(v.fees)) || 0 })];
+    if (out) list.push(Engine.mkExec({ ...base, t: at(v.d2, v.t2), side: v.dir === 'buy' ? 'sell' : 'buy', effect: 'close', price: v.p2, fees: Math.abs(N(v.fees)) || 0 }));
+    if (S.sample) clearSample();
+    const id = Date.now();
+    // Entered by hand, so identical trades are intentional: always store them.
+    S.execs.push(...list.map((e, i) => ({ ...e, seq: i, batch: id, id: `manual-${id}-${i}` })));
+    S.batches.push({ id, name: `Entered by hand: ${list[0].symbol}`, broker: '', date: iso(new Date()) });
+    rebuild(); save(); ui.month = ''; $('#dlg').close(); render(); toast('Trade saved');
+  }
+
+  /* ---------- sample trades ---------- */
+  function clearSample() { const st = S.settings; S = blank(); S.settings = st; rebuild(); }
+  function loadSample() {
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)];
+    const px = { AAPL: 230, NVDA: 140, SPY: 590, TSLA: 340, AMD: 150 }, ex = [], hm = m => `${String(9 + Math.floor((m + 30) / 60)).padStart(2, '0')}:${String((m + 30) % 60).padStart(2, '0')}:00`;
+    S = { ...blank(), settings: S.settings, sample: true, setups: [{ id: 's1', name: 'Breakout', rules: 'Enter on a close above the range with rising volume. Exit if it falls back inside.' }, { id: 's2', name: 'Pullback', rules: 'Buy the first pullback in an uptrend. Stop below the prior low.' }] };
+    const now = new Date(), at = (b, m) => `${iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - b))}T${hm(m)}`;
+    for (let b = 75; b > 0; b--) {
+      const wd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - b).getDay(); if (!wd || wd === 6 || rnd() < .35) continue;
+      for (let k = 0; k < 1 + Math.floor(rnd() * 3); k++) {
+        const s = pick(Object.keys(px)), m = Math.floor(rnd() * 200) + k * 60, t = at(b, m), u = at(b, m + 5 + Math.floor(rnd() * 60)), good = rnd() < .56, f = (good ? 1 : -1) * (.1 + rnd() * .4), kind = rnd();
+        const expiry = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - b + (5 - wd) + 7)), K = Math.round(px[s] / 5) * 5, add = o => ex.push(Engine.mkExec({ symbol: s, ...o }));
+        if (kind < .3) { const q = 10 * (1 + Math.floor(rnd() * 5)), p = px[s] * (1 + (rnd() - .5) * .04); add({ t, side: 'buy', effect: 'open', qty: q, price: p.toFixed(2) }); add({ t: u, side: 'sell', effect: 'close', qty: q, price: (p * (1 + f * .04)).toFixed(2), fees: .03 }); }
+        else if (kind < .82) { const o = { right: pick(['C', 'P']), strike: K, expiry }, q = 1 + Math.floor(rnd() * 4), p = 1.5 + rnd() * 4; add({ ...o, t, side: 'buy', effect: 'open', qty: q, price: p.toFixed(2), fees: .65 * q }); add({ ...o, t: u, side: 'sell', effect: 'close', qty: q, price: (p * (1 + f)).toFixed(2), fees: .65 * q }); }
+        else { const c = 1.2 + rnd(), q = 2; for (const [d, st, p] of [['sell', K - 5, c + .8], ['buy', K - 10, .8]]) { const o = { right: 'P', strike: st, expiry, qty: q, fees: 1.3 }; add({ ...o, t, side: d, effect: 'open', price: p.toFixed(2) }); add({ ...o, t: u, side: d === 'sell' ? 'buy' : 'sell', effect: 'close', price: (d === 'sell' ? .8 + c * (1 - f) : .8).toFixed(2) }); } }
+      }
+    }
+    ex.push(Engine.mkExec({ symbol: 'AAPL', t: at(4, 30), side: 'buy', effect: 'open', qty: 25, price: 231.4 }));
+    ex.forEach((e, i) => { e.seq = i; e.batch = 1; e.id = 'sample-' + i; }); S.execs = ex; rebuild();
+    ALL.forEach((t, i) => { if (i % 3) S.notes[t.id] = { setup: i % 2 ? 's1' : 's2', grade: pick(['A', 'B', 'C']), mistakes: t.net < 0 && i % 4 === 1 ? [pick(MISTAKES)] : [] }; });
+    ui.month = ''; save(); render();
+  }
+
+  /* ---------- export, backup, restore ---------- */
+  function exportCSV() {
+    const cell = v => { let s = String(v ?? ''); if (/^[=+@\t]|^-(?!\d)/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+    const rows = [['Opened', 'Closed', 'Account', 'Symbol', 'Type', 'Strategy', 'Strikes', 'Expiration', 'Quantity', 'Entry price', 'Exit price', 'P&L before fees', 'Fees', 'Net P&L', 'Net return %', 'Setup', 'Grade', 'Mistakes', 'Notes']];
+    for (const t of closedTrades()) { const n = noteOf(t.id); rows.push([t.openTime.replace('T', ' '), t.closeTime.replace('T', ' '), t.account, t.symbol, t.asset, t.strategy, t.legs.map(l => l.strike).filter(Boolean).join('/'), t.expiry, t.qty, t.entry.toFixed(4), t.exit.toFixed(4), t.gross.toFixed(2), t.fees.toFixed(2), (t.gross - t.fees).toFixed(2), ((t.gross - t.fees) / t.basis * 100).toFixed(2), setupName(n.setup), n.grade, (n.mistakes || []).join('; '), n.notes]); }
+    download(`trades-${iso(new Date())}.csv`, rows.map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+  }
+  async function restore(file) {
+    let d; try { d = JSON.parse(await file.text()); } catch { d = null; }
+    if (!d || d.app !== 'trade-ledger' || !Array.isArray(d.state && d.state.execs)) return toast("That isn't a backup from this journal.");
+    if (S.execs.length && !confirm('Replace everything in this browser with the backup?')) return;
+    const b = blank(), s = d.state, obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, arr = x => Array.isArray(x) ? x : [];
+    const ok = e => e && /^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d)?$/.test(e.t) && typeof e.symbol === 'string' && e.qty > 0 && isFinite(e.price) && isFinite(e.fees) && (!e.right || (/^\d{4}-\d\d-\d\d$/.test(e.expiry) && e.strike > 0));
+    S = { ...b, execs: s.execs.filter(ok), notes: obj(s.notes), days: Object.fromEntries(Object.entries(obj(s.days)).filter(([k]) => /^\d{4}-\d\d-\d\d$/.test(k))), setups: arr(s.setups), split: obj(s.split), batches: arr(s.batches).filter(x => isFinite(x.id) && /^\d{4}-\d\d-\d\d$/.test(x.date)), sample: !!s.sample, settings: { ...b.settings, ...obj(s.settings), ignore: String(obj(s.settings).ignore || ''), fees: obj(s.settings).fees !== false } };
+    await DB.clearImgs(); for (const i of arr(d.images)) if (/^data:image\/jpeg;base64,/.test(i.data)) await DB.putImg(i);
+    theme(); rebuild(); await save(); ui.month = ''; render(); toast(`Restored ${plural(S.execs.length, 'fill')}`);
+  }
+  const theme = () => { document.documentElement.dataset.theme = S.settings.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
+
+  /* ---------- actions ---------- */
+  const dropExecs = (test, batch) => { S.execs = S.execs.filter(e => !test(e)); if (batch) S.batches = S.batches.filter(b => b.id !== batch); S.batches = S.batches.filter(b => S.execs.some(e => e.batch === b.id)); rebuild(); save(); };
+  const ACT = {
+    close: () => $('#dlg').close(), add: importDialog, manual: () => manualDialog(), sample: loadSample, unmatched: unmatchedDialog, 'do-import': doImport, export: exportCSV,
+    'clear-sample': () => { clearSample(); save(); render(); },
+    more: () => { ui.limit += 200; render(); }, moredays: () => { ui.days += 20; render(); },
+    jadd: () => { const d = $('#jdate').value; if (d) goto(d); },
+    'add-cost': el => { const u = UNM[el.dataset.i], e = u.e; manualDialog({ symbol: e.symbol, account: e.account, qty: qty(u.qty), right: e.right, strike: e.strike, expiry: e.expiry, dir: e.side === 'buy' ? 'sell' : 'buy', max: u.first.slice(0, 10), date: u.first.slice(0, 10) }); },
+    expire: () => {
+      const t0 = iso(new Date()), legs = openTrades().flatMap(t => t.legs).filter(l => l.status === 'open' && l.asset === 'option' && l.expiry < t0), id = Date.now();
+      if (!confirm(`Close ${plural(legs.length, 'option leg')} at $0.00 on the expiration date? Only do this if they expired worthless.`)) return;
+      legs.forEach((l, i) => S.execs.push({ ...Engine.mkExec({ ...l, t: l.expiry, side: '', effect: 'close', kind: 'expire', qty: l.remaining, price: 0, fees: 0 }), seq: i, batch: id, id: `expire-${id}-${i}` }));
+      S.batches.push({ id, name: 'Marked as expired', broker: '', date: t0 }); rebuild(); save(); render();
+    },
+    split: el => { S.split[el.dataset.id] = 1; rebuild(); save(); $('#dlg').close(); }, unsplit: el => { delete S.split[el.dataset.id]; rebuild(); save(); $('#dlg').close(); },
+    'del-trade': () => {
+      const id = $('#dlg').dataset.trade, t = ALL.find(x => x.id === id); if (!confirm(`Delete this trade and its ${plural(t.fills.length, 'fill')}?`)) return;
+      const ids = new Set(t.fills.map(f => f.id)); delete S.notes[id]; dropExecs(e => ids.has(e.id)); DB.imgs().then(l => l.filter(i => i.trade === id).forEach(i => DB.delImg(i.id))); $('#dlg').close();
+    },
+    'del-shot': async el => { if (confirm('Delete this screenshot?')) { await DB.delImg(el.dataset.id); showShots($('#dlg').dataset.trade); } },
+    'del-setup': el => { if (!confirm('Delete this setup? Trades tagged with it will lose the tag.')) return; S.setups = S.setups.filter(s => s.id !== el.dataset.id); Object.values(S.notes).forEach(n => { if (n.setup === el.dataset.id) n.setup = ''; }); if (F.setup === el.dataset.id) F.setup = ''; save(); render(); },
+    'del-batch': el => { if (confirm('Remove every fill from this import? Notes are kept in case you import it again.')) { dropExecs(e => String(e.batch) === el.dataset.id, +el.dataset.id); render(); } },
+    backup: async () => { download(`trade-ledger-backup-${iso(new Date())}.json`, JSON.stringify({ app: 'trade-ledger', saved: new Date().toISOString(), state: S, images: await DB.imgs() }), 'application/json'); },
+    wipe: async () => { if (!confirm('Delete every trade, note and screenshot in this browser? This cannot be undone.')) return; S = blank(); await DB.clearImgs(); rebuild(); save(); theme(); render(); },
+  };
+  function goto(d) { const h = '#journal/' + d; if (location.hash === h) render(); else location.hash = h; setTimeout(() => { const el = document.getElementById('d-' + d); if (el) el.scrollIntoView(); }, 30); }
+
+  document.addEventListener('click', e => {
+    const t = e.target, a = t.closest('[data-act]');
+    if (a) { ACT[a.dataset.act](a); return; }
+    let el;
+    if ((el = t.closest('[data-trade]')) && el.tagName === 'TR') return tradeDialog(el.dataset.trade);
+    if ((el = t.closest('[data-asset-view]'))) { const k = F.asset = el.dataset.assetView; ui.limit = 100; keepPlace(); return $(`[data-asset-view="${k}"]`).focus({ preventScroll: true }); }
+    if ((el = t.closest('[data-tab]'))) { ui.tab = el.dataset.tab; ui.limit = 100; return render(); }
+    if ((el = t.closest('[data-sort]'))) { const k = el.dataset.sort; ui.desc = ui.sort === k ? !ui.desc : !['symbol', 'strategy'].includes(k); ui.sort = k; return render(); }
+    if ((el = t.closest('[data-report]'))) { ui.report = el.dataset.report; return render(); }
+    if ((el = t.closest('[data-goto]'))) return goto(el.dataset.goto);
+    if ((el = t.closest('[data-month]'))) { const [y, m] = ui.month.split('-').map(Number); ui.month = iso(new Date(y, m - 1 + +el.dataset.month, 1)).slice(0, 7); $('#cal').innerHTML = calendar(); $(`[data-month="${el.dataset.month}"]`).focus(); return; }
+    if (t.matches('[data-zoom]')) { const z = $('#zoom'); z.innerHTML = `<div class="head"><h2>Screenshot</h2><button class="x" aria-label="Close">×</button></div><img class="big-img" alt="Trade screenshot" src="${esc(t.src)}">`; $('.x', z).onclick = () => z.close(); z.showModal(); }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target, d = t.dataset;
+    if (d.f) { F[d.f] = t.value; ui.limit = 100; render(); const x = $(`[data-f="${d.f}"]`); if (x) x.focus(); }
+    else if (t.id === 'fees') { S.settings.fees = t.checked; rebuild(); save(); keepPlace(); $('#fees').focus({ preventScroll: true }); }
+    else if (d.set) { S.settings[d.set] = t.type === 'checkbox' ? t.checked : t.value; theme(); rebuild(); save(); }
+    else if (t.id === 'csv') { takeFiles([...t.files]); t.value = ''; }
+    else if (t.id === 'shot') { addShots([...t.files]); t.value = ''; }
+    else if (t.id === 'restore') { if (t.files[0]) restore(t.files[0]); t.value = ''; }
+    else if (d.mistake) { const id = $('#dlg').dataset.trade; setNote(id, 'mistakes', $$('[data-mistake]:checked').map(x => x.dataset.mistake)); }
+    else if (d.map) {
+      const f = IMP[d.i], m = f.r.mapping;
+      if (d.map === 'mode') { m.mode = t.value; m.cols = Engine.guessMapping(f.r.rows).build(t.value); } else if (d.map === 'dayFirst') m.dayFirst = t.checked; else m.cols[d.map] = +t.value;
+      f.r = Engine.readFile(f.text, m); previewImports();
+    }
+    else if (d.imp) { IMP[d.i][d.imp] = t.value; previewImports(); }
+    else if (d.asset !== undefined) $('#optf').hidden = t.value !== 'option';
+  });
+  let typing;
+  const later = fn => { clearTimeout(typing); typing = setTimeout(fn, 250); };
+  document.addEventListener('input', e => {
+    const t = e.target, d = t.dataset;
+    if (d.note) setNote($('#dlg').dataset.trade, d.note, t.value);
+    else if (d.day) { const x = S.days[d.day] = { ...S.days[d.day], [d.k]: t.value }; if (!x.plan && !x.review && !x.mood) delete S.days[d.day]; save(); }
+    else if (d.setup) { S.setups.find(s => s.id === d.setup)[d.k] = t.value; save(); }
+    else if (t.id === 'find') { ui.find = t.value; later(() => { render(); const f = $('#find'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); }
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault();
+    if (e.target.dataset.form === 'manual') saveManual(e.target);
+    if (e.target.dataset.form === 'setup') { const n = e.target.elements.name.value.trim(); if (n) { S.setups.push({ id: 's' + Date.now(), name: n, rules: '' }); save(); render(); } }
+  });
+  document.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).files || []]; if (f.length && $('#shots')) addShots(f); });
+  for (const ev of ['dragover', 'dragleave', 'drop']) document.addEventListener(ev, e => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault(); const z = $('#drop'); if (z) z.classList.toggle('over', ev === 'dragover');
+    if (ev === 'drop') { const f = [...e.dataTransfer.files]; if ($('#shots')) return addShots(f); if (!z) importDialog(); takeFiles(f); }
+  });
+  const keepPlace = () => { const y = scrollY; render(); scrollTo(0, y); };
+  $('#dlg').addEventListener('close', () => { $('#dlg').innerHTML = ''; delete $('#dlg').dataset.trade; keepPlace(); });
+  $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });
+  addEventListener('hashchange', () => { render(); if (!location.hash.includes('/')) scrollTo(0, 0); });
+
+  (async () => {
+    const ok = await DB.open(), s = await DB.get('state').catch(() => null);
+    if (s) S = { ...blank(), ...s, settings: { ...blank().settings, ...s.settings } };
+    theme(); rebuild(); render();
+    if (!ok) toast("This browser is blocking storage, so nothing will be saved after you close the tab.");
+  })();
+})();
+</script>
+</body>
+</html>
